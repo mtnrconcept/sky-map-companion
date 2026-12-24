@@ -4,7 +4,7 @@ import { DSS2_PUBLIC_HIPS_URL } from "../domain/hips-surveys";
 // Remote data are federated: tiles are never downloaded into Sky Map Storage.
 export const DSS2_HIPS_MIRRORS = [
   DSS2_PUBLIC_HIPS_URL,
-  "https://stpubdata.s3.us-east-1.amazonaws.com/mast/skybackgrounds/DSSColor",
+  "https://irsa.ipac.caltech.edu/data/hips/CDS/DSS2/color",
   "https://skies.esac.esa.int/DSSColor",
   "https://alaskybis.cds.unistra.fr/DSS/DSSColor",
   "https://alasky.cds.unistra.fr/DSS/DSSColor",

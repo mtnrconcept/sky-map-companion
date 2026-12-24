@@ -4,25 +4,48 @@
 
 La page `/mosaic` représente la sphère céleste complète et ne dépend pas du catalogue `astro_objects` pour autoriser la navigation.
 
-- Le fond n'est plus une couleur « non couverte » : une référence HiPS publique fournit toujours le contexte céleste.
-- La référence de base est 2MASS, puis des HiPS optiques/profonds sont superposés par priorité lorsque leurs tuiles existent : DESI Legacy Surveys, Pan-STARRS, Euclid, HST et HST PHAT.
+- Un fond photographique public est toujours visible. Les tuiles Sky Map se posent par-dessus et sont transparentes là où rien n'est publié.
+- La mosaïque Sky Map est affichée par défaut ; un bouton la masque pour comparer. Le bouton « Zones à observer » teinte en rouge le ciel non couvert.
 - Les HiPS externes restent servis par leurs producteurs/CDS. Ils ne sont jamais recopiés dans Supabase Storage.
-- Les publications Sky Map sont des overlays distincts au-dessus de ces références. L'utilisateur peut les masquer pour comparer directement le gain apporté par Sky Map.
 - Le pan et le zoom restent libres sur toutes les coordonnées ICRS.
 - La projection Aitoff est la vue initiale tout-ciel ; une projection SIN reste disponible pour l'exploration locale.
 
-## Pyramide fédérée de référence
+## Choix des relevés affichés
 
-Le frontend Aladin Lite compose une pile déterministe :
+Règle : un même point du ciel est peint par les mêmes relevés à tous les zooms où l'on pourrait distinguer deux relevés. Les relevés publics diffèrent d'une fraction de seconde d'arc ; en changer pendant un zoom rapproché ferait bouger les étoiles. `domain/layer-plan.ts` applique cette règle, du dessous vers le dessus :
 
-1. `CDS/P/2MASS/color` garantit une couverture tout-ciel.
-2. `CDS/P/DESI-Legacy-Surveys/DR10/color` ajoute une référence optique large jusqu'à N11.
-3. `CDS/P/PanSTARRS/DR1/color-i-r-g` ajoute Pan-STARRS jusqu'à N11 là où il est disponible.
-4. `CDS/P/Euclid/Q1/color` ajoute les champs Euclid Q1 jusqu'à N13.
-5. `CDS/P/HST/color` ajoute les champs HST jusqu'à N13.
-6. `CDS/P/HST/PHAT/color` ajoute le relevé profond PHAT de M31 jusqu'à N14.
+| Couche       | Quand                                         | Pourquoi                                                  |
+| ------------ | --------------------------------------------- | --------------------------------------------------------- |
+| DSS2         | champ > 45°, ou vue touchant le sud de −29,9° | seule couverture optique complète                         |
+| Pan-STARRS   | champ ≤ 45° entièrement au nord de −29,9°     | écart mesuré avec les tuiles Sky Map : 0,00″              |
+| DESI         | sur DSS2, dans son empreinte, sous 6″/pixel   | meilleur relevé du ciel austral                           |
+| Euclid, PHAT | dans leur empreinte, sous 0,5″/pixel          | plus fins que le fond, écart inférieur à un pixel d'écran |
+| Sky Map      | toujours, sauf si l'utilisateur la masque     | publications du projet                                    |
+| Sky Map IVOA | dans leur empreinte, sous 6″/pixel            | raffinements standard et Deep                             |
 
-Une indisponibilité d'un HiPS externe ne fait pas tomber la carte : les autres références restent utilisables. Cette pile est une composition de visualisation ; elle ne mélange pas les pixels scientifiques ni les bandes spectrales dans les FITS Sky Map.
+Hubble (`CDS/P/HST/color`) reste disponible dans la comparaison mais n'est pas superposé automatiquement : c'est un assemblage de poses aux couleurs incompatibles, jusqu'à 11 Mo par vue.
+
+Écarts mesurés en décembre 2026 par corrélation des tuiles publiées (médiane / maximum) : DSS2–DESI 0,87″ / 1,67″ ; DSS2–Pan-STARRS 0,53″ / 0,90″ ; Pan-STARRS–DESI 0,23″ / 0,47″ ; Pan-STARRS–Euclid 0,19″ / 0,45″ ; Pan-STARRS–PHAT 0,18″ / 0,28″.
+
+## Chargement et mémoire
+
+- Aladin ne demande que les tuiles visibles et recouvrant l'empreinte `Moc.fits` du HiPS.
+- `lib/image-layer-stack.ts` retire réellement une couche qui n'est plus voulue. À opacité 0, Aladin 3.8.2 continuerait de télécharger ses tuiles et de garder ses textures.
+- Un fond opaque n'est montré qu'une fois ses tuiles reçues, et l'ancien n'est retiré qu'ensuite : la carte ne devient jamais noire.
+- `releaseAladin` arrête la boucle de rendu et libère le contexte WebGL quand la page est quittée.
+- Une panne d'un relevé externe ne fait pas tomber la carte : le plan est recalculé sans lui, puis il est réessayé après une minute.
+
+## HiPS global Sky Map (`/api/mosaic/hips`)
+
+- `Moc.fits` : cellules réellement publiées, calculées avec les mêmes filtres que `resolve_global_mosaic_tile`. L'en-tête `X-Sky-Map-Revision` change à chaque publication.
+- `r-<révision>/…` : mêmes ressources, mises en cache durablement puisque leur contenu ne change plus. Sans révision, le cache reste court.
+- Cellule non couverte : 404, donc transparente.
+- `Norder3/Allsky.webp` : 404 volontaire. L'aperçu stocké est peint en rouge opaque et masquerait le fond ; Aladin charge à la place quelques tuiles d'ordre bas.
+
+## Catalogues locaux
+
+- `stars.json` : positions Hipparcos-2 (VizieR I/311) portées à l'époque 2012,5, celle des images Pan-STARRS ; deux étoiles doubles viennent du Bright Star Catalogue (V/50).
+- `dso.json` : galaxies, amas globulaires et nébuleuses planétaires placés selon Corwin, « Accurate Positions for the NGC/IC Objects » (VII/239A). Les amas ouverts et grandes nébuleuses, sans centre net, gardent leur position, sauf deux qui étaient hors de l'objet (C13, M103).
 
 ## Raffinement Sky Map
 

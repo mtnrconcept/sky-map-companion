@@ -1,9 +1,12 @@
+import type { LayerSlot } from "./layer-plan";
+
 export type HipsCoverage = "all-sky" | "wide" | "targeted";
 export type HipsReferenceRole = "base" | "wide" | "deep" | "spectral";
 
 // Official NASA/IPAC mirror for the CDS DSS2 colour all-sky HiPS.
 // This independent host avoids the CDS MOC registry timeouts on startup.
-export const DSS2_PUBLIC_HIPS_URL = "https://irsa.ipac.caltech.edu/data/hips/CDS/DSS2/color";
+export const DSS2_PUBLIC_HIPS_URL =
+  "https://stpubdata.s3.us-east-1.amazonaws.com/mast/skybackgrounds/DSSColor";
 
 export function canonicalHipsSurveyId(value: string): string {
   // Aladin Lite's own default is P/DSS2/color (without the CDS prefix).
@@ -20,8 +23,8 @@ export interface HipsSurvey {
   maxOrder: number;
   coverage: HipsCoverage;
   referenceRole: HipsReferenceRole;
-  /** Higher values win only after the survey MOC covers the complete viewport. */
-  federatedReferencePriority?: number;
+  /** Place of this survey in the federated map; absent for comparison-only surveys. */
+  layerSlot?: LayerSlot;
   description: string;
 }
 
@@ -35,9 +38,8 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 11,
     coverage: "wide",
     referenceRole: "wide",
-    federatedReferencePriority: 30,
-    description:
-      "Fond optique profond à large couverture, sélectionné seulement si son MOC couvre tout le champ.",
+    layerSlot: "pan-starrs",
+    description: "Fond optique au nord de −30°, exactement aligné sur les tuiles Sky Map.",
   },
   {
     id: "CDS/P/DESI-Legacy-Surveys/DR10/color",
@@ -49,9 +51,8 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 11,
     coverage: "wide",
     referenceRole: "wide",
-    federatedReferencePriority: 20,
-    description:
-      "Référence optique large utilisée lorsqu'elle couvre intégralement le viewport courant.",
+    layerSlot: "desi",
+    description: "Relevé optique profond, superposé au fond là où Pan-STARRS n'existe pas.",
   },
   {
     id: "CDS/P/Euclid/Q1/color",
@@ -62,7 +63,7 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 13,
     coverage: "targeted",
     referenceRole: "deep",
-    federatedReferencePriority: 40,
+    layerSlot: "euclid",
     description:
       "Couverture Euclid Q1 profonde, activée uniquement à l'intérieur de son empreinte réelle.",
   },
@@ -75,9 +76,7 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 13,
     coverage: "targeted",
     referenceRole: "deep",
-    federatedReferencePriority: 50,
-    description:
-      "Couverture Hubble haute résolution, sélectionnée uniquement lorsque le champ est entièrement couvert.",
+    description: "Assemblage de poses Hubble individuelles, réservé à la comparaison.",
   },
   {
     id: "CDS/P/HST/PHAT/color",
@@ -88,9 +87,9 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 14,
     coverage: "targeted",
     referenceRole: "deep",
-    federatedReferencePriority: 60,
+    layerSlot: "phat",
     description:
-      "Référence PHAT ultra-détaillée de M31, choisie uniquement à l'intérieur de sa couverture MOC.",
+      "Relevé PHAT ultra-détaillé de M31, superposé à l'intérieur de son empreinte réelle.",
   },
   {
     id: "CDS/P/DSS2/color",
@@ -101,9 +100,9 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 9,
     coverage: "all-sky",
     referenceRole: "base",
-    federatedReferencePriority: 10,
+    layerSlot: "dss2",
     description:
-      "Fond optique tout-ciel utilisé lorsque aucun relevé plus profond ne couvre tout le champ.",
+      "Fond optique tout-ciel, utilisé en vue large et partout où aucun relevé plus profond n'existe.",
   },
   {
     id: "CDS/P/2MASS/color",
@@ -143,27 +142,7 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
 ] as const;
 
 const DEFAULT_HIPS_SURVEY = HIPS_SURVEYS[0]!;
-const FEDERATED_REFERENCE_STACK = HIPS_SURVEYS.filter(
-  (survey) => survey.federatedReferencePriority !== undefined,
-)
-  .slice()
-  .sort(
-    (left, right) =>
-      (left.federatedReferencePriority ?? Number.MAX_SAFE_INTEGER) -
-      (right.federatedReferencePriority ?? Number.MAX_SAFE_INTEGER),
-  );
-
-const FEDERATED_BASE_SURVEY = FEDERATED_REFERENCE_STACK.find(
-  (survey) => survey.referenceRole === "base" && survey.coverage === "all-sky",
-);
-
-if (!FEDERATED_BASE_SURVEY) {
-  throw new Error("The federated HiPS stack requires an all-sky base survey");
-}
-
 export const DEFAULT_HIPS_SURVEY_ID = DEFAULT_HIPS_SURVEY.id;
-export const FEDERATED_BASE_SURVEY_ID = FEDERATED_BASE_SURVEY.id;
-export const FEDERATED_BASE_SURVEY_URL = FEDERATED_BASE_SURVEY.serviceUrl;
 
 export function getHipsSurvey(id: string): HipsSurvey {
   const canonical = canonicalHipsSurveyId(id);
@@ -173,12 +152,8 @@ export function getHipsSurvey(id: string): HipsSurvey {
   );
 }
 
-export function getFederatedReferenceStack(): readonly HipsSurvey[] {
-  return FEDERATED_REFERENCE_STACK;
-}
-
-export function getFederatedReferenceCandidates(): readonly HipsSurvey[] {
-  return FEDERATED_REFERENCE_STACK.filter((survey) => survey.id !== FEDERATED_BASE_SURVEY_ID);
+export function surveyForLayer(slot: LayerSlot): HipsSurvey | undefined {
+  return HIPS_SURVEYS.find((survey) => survey.layerSlot === slot);
 }
 
 export function hipsServiceUrlForSurvey(surveyIdOrUrl: string): string {

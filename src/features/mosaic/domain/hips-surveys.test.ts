@@ -3,14 +3,15 @@ import {
   DEFAULT_HIPS_SURVEY_ID,
   DSS2_PUBLIC_HIPS_URL,
   canonicalHipsSurveyId,
-  FEDERATED_BASE_SURVEY_ID,
-  getFederatedReferenceCandidates,
-  getFederatedReferenceStack,
   getHipsSurvey,
   hipsServiceUrlForSurvey,
   HIPS_SURVEYS,
   mocUrlForSurvey,
+  surveyForLayer,
 } from "./hips-surveys";
+import { LAYER_ORDER } from "./layer-plan";
+
+const DSS2_ID = "CDS/P/DSS2/color";
 
 describe("HiPS survey registry", () => {
   it("keeps stable unique public survey identifiers", () => {
@@ -25,40 +26,32 @@ describe("HiPS survey registry", () => {
     expect(identifiers).toContain("CDS/P/2MASS/color");
   });
 
-  it("preserves the manual default while using optical DSS2 as the federated all-sky base", () => {
+  it("preserves the manual default while using optical DSS2 as the all-sky base", () => {
     expect(DEFAULT_HIPS_SURVEY_ID).toBe("CDS/P/PanSTARRS/DR1/color-i-r-g");
-    expect(FEDERATED_BASE_SURVEY_ID).toBe("CDS/P/DSS2/color");
+    expect(surveyForLayer("dss2")?.id).toBe(DSS2_ID);
     expect(getHipsSurvey("unknown").id).toBe(DEFAULT_HIPS_SURVEY_ID);
   });
 
   it("maps the SDK's P/DSS2/color default to a real absolute HiPS mirror", () => {
-    expect(canonicalHipsSurveyId("P/DSS2/color")).toBe(FEDERATED_BASE_SURVEY_ID);
+    expect(canonicalHipsSurveyId("P/DSS2/color")).toBe(DSS2_ID);
     expect(hipsServiceUrlForSurvey("P/DSS2/color")).toBe(DSS2_PUBLIC_HIPS_URL);
-    expect(hipsServiceUrlForSurvey(FEDERATED_BASE_SURVEY_ID)).toBe(DSS2_PUBLIC_HIPS_URL);
-    expect(getHipsSurvey("P/DSS2/color").id).toBe(FEDERATED_BASE_SURVEY_ID);
+    expect(hipsServiceUrlForSurvey(DSS2_ID)).toBe(DSS2_PUBLIC_HIPS_URL);
+    expect(getHipsSurvey("P/DSS2/color").id).toBe(DSS2_ID);
     expect(hipsServiceUrlForSurvey("https://example.test/custom-hips")).toBe(
       "https://example.test/custom-hips",
     );
   });
 
-  it("orders reference candidates from safe fallback to deepest targeted surveys", () => {
-    const stack = getFederatedReferenceStack();
-    expect(stack[0]?.id).toBe(FEDERATED_BASE_SURVEY_ID);
-    expect(stack.map((survey) => survey.id)).toEqual([
-      "CDS/P/DSS2/color",
-      "CDS/P/DESI-Legacy-Surveys/DR10/color",
-      "CDS/P/PanSTARRS/DR1/color-i-r-g",
-      "CDS/P/Euclid/Q1/color",
-      "CDS/P/HST/color",
-      "CDS/P/HST/PHAT/color",
-    ]);
-    expect(Math.max(...stack.map((survey) => survey.maxOrder))).toBe(14);
+  it("gives each public layer of the map exactly one survey", () => {
+    const slots = HIPS_SURVEYS.flatMap((survey) => survey.layerSlot ?? []);
+    expect(new Set(slots).size).toBe(slots.length);
+    expect([...slots].sort()).toEqual(
+      LAYER_ORDER.filter((slot) => !slot.startsWith("sky-map")).sort(),
+    );
   });
 
-  it("does not treat the all-sky base as a MOC-gated candidate", () => {
-    expect(
-      getFederatedReferenceCandidates().some((survey) => survey.id === FEDERATED_BASE_SURVEY_ID),
-    ).toBe(false);
+  it("keeps the Hubble patchwork for comparison only", () => {
+    expect(getHipsSurvey("CDS/P/HST/color").layerSlot).toBeUndefined();
   });
 
   it("builds a CDS MocServer URL without trusting raw query fragments", () => {

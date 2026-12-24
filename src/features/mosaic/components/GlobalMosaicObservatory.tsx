@@ -4,13 +4,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
-import { GLOBAL_MOSAIC_HIPS_URL, GLOBAL_MOSAIC_MAX_ORDER } from "../domain/global-hips";
 import {
-  FEDERATED_BASE_SURVEY_ID,
-  getFederatedReferenceCandidates,
-  getFederatedReferenceStack,
-  getHipsSurvey,
-} from "../domain/hips-surveys";
+  GLOBAL_MOSAIC_HIPS_URL,
+  GLOBAL_MOSAIC_MAX_ORDER,
+  versionedGlobalMosaicUrl,
+} from "../domain/global-hips";
+import { HIPS_SURVEYS, surveyForLayer } from "../domain/hips-surveys";
 import {
   hipsPixelScaleArcsec,
   IVOA_HIPS_DEEP_POINTER_PATH,
@@ -20,39 +19,41 @@ import {
   parseIvoaHipsPointer,
   type IvoaHipsPointer,
 } from "../domain/ivoa-hips";
+import { LAYER_ORDER, type LayerSlot } from "../domain/layer-plan";
+import type { SkyMoc } from "../domain/moc";
 import {
-  selectBestCoveredReference,
-  type ReferenceCoverageCandidate,
-  type SkyCoverage,
-} from "../domain/reference-selection";
-import { ALADIN_LITE_VERSION, loadAladinLite, type AladinInstance } from "../lib/aladin-lite";
+  ALADIN_LITE_VERSION,
+  loadAladinLite,
+  releaseAladin,
+  type AladinInstance,
+} from "../lib/aladin-lite";
 import { resolveHealthyDss2Mirror } from "../lib/hips-health";
-import { createBaseSurveyController } from "../lib/base-survey";
-import { awaitHipsMetadata, awaitImageLayerReady } from "../lib/hips-layer-ready";
-import { SkyOverlayPanel } from "./SkyOverlayPanel";
-import { useSkyOverlays, type SkyOverlayConnection } from "../hooks/useSkyOverlays";
-import { loadSurveyMoc, type LoadedSurveyMoc } from "../lib/hips-moc";
+import { loadPublishedCoverage } from "../lib/hips-moc";
+import {
+  createSkyViewController,
+  type SkyViewSnapshot,
+  type SurveySource,
+} from "../lib/sky-view-controller";
 import { createStellarIdentifier, type StellarIdentifier } from "../lib/stellar-identification";
+import { drawUncoveredVeil } from "../lib/uncovered-veil";
+import { createViewReadoutStore } from "../lib/view-readout-store";
+import { useSkyOverlays, type SkyOverlayConnection } from "../hooks/useSkyOverlays";
+import { SkyOverlayPanel } from "./SkyOverlayPanel";
+import { ViewReadout } from "./ViewReadout";
 
 const ALL_SKY_RA_DEG = 180;
 const ALL_SKY_DEC_DEG = 0;
 const ALL_SKY_FOV_DEG = 360;
 const LOCAL_FOV_DEG = 120;
-// Coverage MOCs are unnecessary until the viewport is narrow enough to benefit.
-const DEEP_REFERENCE_MAX_FOV_DEG = 45;
 const DERIVED_BUCKET = "astro-derived";
-const SKY_MAP_STANDARD_LAYER = "sky-map-refinement-standard";
-const SKY_MAP_DEEP_LAYER = "sky-map-refinement-deep";
-const SKY_MAP_GLOBAL_LAYER = "sky-map-global";
-const FEDERATED_REFERENCE_STACK = getFederatedReferenceStack();
-const FEDERATED_REFERENCE_CANDIDATES = getFederatedReferenceCandidates();
-const MAX_REFERENCE_ORDER = Math.max(...FEDERATED_REFERENCE_STACK.map((survey) => survey.maxOrder));
-const ALL_SKY_COVERAGE: SkyCoverage = { contains: () => true };
-const DEFAULT_REFERENCE_ID = GLOBAL_MOSAIC_HIPS_URL;
-
-function fullSkyHipsUrl(): string {
-  return new URL(GLOBAL_MOSAIC_HIPS_URL, window.location.origin).href;
-}
+/** The map opens without waiting longer than this for its own coverage. */
+const COVERAGE_STARTUP_TIMEOUT_MS = 3_000;
+const SKY_MAP_LABEL = "Mosaïque Sky Map";
+const NO_LAYERS: SkyViewSnapshot = {
+  layers: new Map(),
+  unavailable: new Set(),
+  missingFootprints: new Set(),
+};
 
 type Projection = "AIT" | "SIN";
 
@@ -64,6 +65,27 @@ interface MasterSummary {
 interface PublishedSkyLayer {
   pointer: IvoaHipsPointer;
   hipsUrl: string;
+}
+
+/** DSS2 is added later, once one of its mirrors has really served a tile. */
+function publicSurveySources(): Map<LayerSlot, SurveySource> {
+  const sources = new Map<LayerSlot, SurveySource>();
+  for (const { layerSlot, serviceUrl, label } of HIPS_SURVEYS) {
+    if (layerSlot && layerSlot !== "dss2") sources.set(layerSlot, { url: serviceUrl, label });
+  }
+  return sources;
+}
+
+function describeLayer(slot: LayerSlot): { label: string; provider: string; maxOrder?: number } {
+  const survey = surveyForLayer(slot);
+  if (survey) return survey;
+  if (slot === "sky-map") {
+    return { label: SKY_MAP_LABEL, provider: "Sky Map", maxOrder: GLOBAL_MOSAIC_MAX_ORDER };
+  }
+  return {
+    label: slot === "sky-map-deep" ? "Sky Map Deep" : "Sky Map standard",
+    provider: "Sky Map",
+  };
 }
 
 function publicDerivativeUrl(path: string): string {
@@ -83,13 +105,13 @@ async function fetchPublishedSkyLayer(
   pointerPath: string,
   storagePrefix: string,
   signal: AbortSignal,
-  optional: boolean,
 ): Promise<PublishedSkyLayer | null> {
   const response = await fetch(publicDerivativeUrl(pointerPath), {
     cache: "no-store",
     signal,
   });
-  if (optional && response.status === 404) return null;
+  // Supabase Storage answers 400 or 404 while nothing has been published yet.
+  if (response.status === 400 || response.status === 404) return null;
   if (!response.ok) {
     throw new Error(`publication Sky Map indisponible (${response.status})`);
   }
@@ -100,18 +122,10 @@ async function fetchPublishedSkyLayer(
   };
 }
 
-function setSkyLayerOpacity(aladin: AladinInstance | null, visible: boolean): void {
-  const opacity = visible ? 1 : 0;
-  aladin?.getOverlayImageLayer(SKY_MAP_GLOBAL_LAYER)?.setOpacity(opacity);
-  aladin?.getOverlayImageLayer(SKY_MAP_STANDARD_LAYER)?.setOpacity(opacity);
-  aladin?.getOverlayImageLayer(SKY_MAP_DEEP_LAYER)?.setOpacity(opacity);
-}
-
 export function GlobalMosaicObservatory() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const aladinRef = useRef<AladinInstance | null>(null);
-  const baseSurveyRef = useRef<ReturnType<typeof createBaseSurveyController> | null>(null);
-  const activeReferenceRef = useRef(DEFAULT_REFERENCE_ID);
+  const controllerRef = useRef<ReturnType<typeof createSkyViewController> | null>(null);
   const stellarIdentifierRef = useRef<StellarIdentifier | null>(null);
   const layersPanelRef = useRef<HTMLDivElement | null>(null);
   const [overlayConnection, setOverlayConnection] = useState<SkyOverlayConnection | null>(null);
@@ -123,32 +137,26 @@ export function GlobalMosaicObservatory() {
   const stellarEnabled =
     overlays.snapshot.layers.gaia.enabled || overlays.snapshot.layers["bright-stars"].enabled;
   const stellarEnabledRef = useRef(stellarEnabled);
-  const skyLayerVisibleRef = useRef(true);
-  const photoBaseUrlRef = useRef<string | null>(null);
-  const retryCoverageRef = useRef<(() => void) | null>(null);
-  const [center, setCenter] = useState({ ra: ALL_SKY_RA_DEG, dec: ALL_SKY_DEC_DEG });
-  const [fovDeg, setFovDeg] = useState(ALL_SKY_FOV_DEG);
+  const [readout] = useState(() =>
+    createViewReadoutStore({
+      ra: ALL_SKY_RA_DEG,
+      dec: ALL_SKY_DEC_DEG,
+      fovDeg: ALL_SKY_FOV_DEG,
+    }),
+  );
   const [projection, setProjection] = useState<Projection>("AIT");
   const [loading, setLoading] = useState(true);
   const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [skyWarning, setSkyWarning] = useState<string | null>(null);
-  const [referenceWarning, setReferenceWarning] = useState<string | null>(null);
-  const [coverageStatus, setCoverageStatus] = useState<
-    "idle" | "loading" | "complete" | "partial" | "unavailable"
-  >("idle");
-  const [coverageUnavailableCount, setCoverageUnavailableCount] = useState(0);
-  const [activeReferenceId, setActiveReferenceId] = useState(DEFAULT_REFERENCE_ID);
-  const setActiveReference = useCallback((id: string) => {
-    activeReferenceRef.current = id;
-    setActiveReferenceId(id);
-  }, []);
+  const [backgroundWarning, setBackgroundWarning] = useState<string | null>(null);
   const [masters, setMasters] = useState<MasterSummary[]>([]);
   const [hipsPointer, setHipsPointer] = useState<IvoaHipsPointer | null>(null);
   const [deepHipsPointer, setDeepHipsPointer] = useState<IvoaHipsPointer | null>(null);
-  const [globalLayerAvailable, setGlobalLayerAvailable] = useState(false);
   const [mirrorHost, setMirrorHost] = useState<string | null>(null);
-  const [skyLayerVisible, setSkyLayerVisible] = useState(true);
+  const [layerSnapshot, setLayerSnapshot] = useState<SkyViewSnapshot>(NO_LAYERS);
+  const [skyMapVisible, setSkyMapVisible] = useState(true);
+  const [coverage, setCoverage] = useState<SkyMoc | null>(null);
+  const [veilVisible, setVeilVisible] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,42 +185,60 @@ export function GlobalMosaicObservatory() {
   }, [stellarEnabled]);
 
   useEffect(() => {
-    skyLayerVisibleRef.current = skyLayerVisible;
-    setSkyLayerOpacity(aladinRef.current, skyLayerVisible);
-    aladinRef.current
-      ?.getOverlayImageLayer(SKY_MAP_GLOBAL_LAYER)
-      ?.setOpacity(skyLayerVisible && activeReferenceId === DEFAULT_REFERENCE_ID ? 1 : 0);
-  }, [skyLayerVisible, hipsPointer, deepHipsPointer, activeReferenceId]);
+    if (!overlayConnection || !coverage || !veilVisible) return;
+    return drawUncoveredVeil(overlayConnection.api, overlayConnection.aladin, coverage);
+  }, [overlayConnection, coverage, veilVisible]);
 
   useEffect(() => {
     let cancelled = false;
-    let referenceTimer: number | null = null;
     let clickTimer: number | null = null;
-    const controller = new AbortController();
+    const aborter = new AbortController();
     const element = containerRef.current;
     if (!element) return;
+
+    const attachRefinement = async (
+      controller: ReturnType<typeof createSkyViewController>,
+      slot: LayerSlot,
+      pointerPath: string,
+      storagePrefix: string,
+      publish: (pointer: IvoaHipsPointer) => void,
+    ) => {
+      try {
+        const layer = await fetchPublishedSkyLayer(pointerPath, storagePrefix, aborter.signal);
+        if (!layer || cancelled) return;
+        publish(layer.pointer);
+        controller.addRefinement(slot, { url: layer.hipsUrl, label: describeLayer(slot).label });
+      } catch (reason) {
+        if (!cancelled) console.warn("[global-mosaic] refinement unavailable", slot, reason);
+      }
+    };
 
     const initialize = async () => {
       setLoading(true);
       setOverlayConnection(null);
       setError(null);
-      setSkyWarning(null);
-      setReferenceWarning(null);
-      setCoverageStatus("idle");
-      setCoverageUnavailableCount(0);
-      photoBaseUrlRef.current = null;
-      setActiveReference(DEFAULT_REFERENCE_ID);
+      setBackgroundWarning(null);
       setHipsPointer(null);
       setDeepHipsPointer(null);
-      setGlobalLayerAvailable(false);
       setMirrorHost(null);
+      setLayerSnapshot(NO_LAYERS);
+      setCoverage(null);
+      setSkyMapVisible(true);
 
-      const api = await loadAladinLite();
-      if (cancelled || !containerRef.current) return;
+      const rootUrl = new URL(GLOBAL_MOSAIC_HIPS_URL, window.location.origin).href;
+      const [api, published] = await Promise.all([
+        loadAladinLite(),
+        loadPublishedCoverage(rootUrl, COVERAGE_STARTUP_TIMEOUT_MS),
+      ]);
+      if (cancelled) return;
+      const skyMapUrl = published ? versionedGlobalMosaicUrl(rootUrl, published.revision) : rootUrl;
+      setCoverage(published?.moc ?? null);
 
-      containerRef.current.replaceChildren();
-      const aladin = api.aladin(containerRef.current, {
-        survey: fullSkyHipsUrl(),
+      // Aladin starts on our own server: a stalled remote survey would block
+      // its whole image queue. Public surveys are placed underneath afterwards.
+      element.replaceChildren();
+      const aladin = api.aladin(element, {
+        survey: skyMapUrl,
         fov: ALL_SKY_FOV_DEG,
         projection: "AIT",
         cooFrame: "ICRS",
@@ -227,196 +253,28 @@ export function GlobalMosaicObservatory() {
       });
       aladin.gotoRaDec(ALL_SKY_RA_DEG, ALL_SKY_DEC_DEG);
       aladinRef.current = aladin;
-      const baseSurvey = createBaseSurveyController(api, aladin);
-      baseSurveyRef.current = baseSurvey;
-      const attachSkyImage = async (url: string, layerName: string) => {
-        const image = api.imageHiPS(`sky-map-published:${layerName}:${url}`, {
-          url,
-          name: layerName,
-          opacity: skyLayerVisibleRef.current ? 1 : 0,
-        });
-        await awaitHipsMetadata(image, controller.signal);
-        if (cancelled) return false;
-        aladin.setOverlayImageLayer(image, layerName);
-        await awaitImageLayerReady(image, controller.signal);
-        if (!cancelled) restoreImageOrderRef.current();
-        return !cancelled;
-      };
+      const controller = createSkyViewController(api, aladin, {
+        surveys: publicSurveySources(),
+        skyMap: { url: skyMapUrl, label: SKY_MAP_LABEL },
+        onChange: setLayerSnapshot,
+        onStackChange: () => restoreImageOrderRef.current(),
+      });
+      controllerRef.current = controller;
       setOverlayConnection({ api, aladin });
       // Precise click identification is independent of the all-sky catalogues.
       const identifier = createStellarIdentifier(aladin);
       stellarIdentifierRef.current = identifier;
       identifier.setEnabled(stellarEnabledRef.current);
-      // Base map is now usable. The optional Sky Map and MOC requests run separately.
-      if (!cancelled) setLoading(false);
-      const initialFov = aladin.getFov();
-      const width = Array.isArray(initialFov) ? initialFov[0] : Number.NaN;
-      if (Number.isFinite(width)) setFovDeg(width);
-
-      // Paint Sky Map immediately, then upgrade to a verified photographic
-      // DSS2 background if available. A failed mirror must leave the red
-      // first-party all-sky mosaic usable rather than making the canvas black.
-      void resolveHealthyDss2Mirror(controller.signal)
-        .then(async (mirror) => {
-          if (!mirror.verified || cancelled || !skyLayerVisibleRef.current) return;
-          const visibleFov = aladin.getFov();
-          const visibleWidth = Array.isArray(visibleFov) ? visibleFov[0] : Number.NaN;
-          if (!Number.isFinite(visibleWidth) || visibleWidth < 160) return;
-          const changed = await baseSurvey.select(mirror.url, "DSS2 couleur");
-          if (!changed || cancelled || !skyLayerVisibleRef.current) return;
-          photoBaseUrlRef.current = mirror.url;
-          setActiveReference(FEDERATED_BASE_SURVEY_ID);
-          setMirrorHost(new URL(mirror.url).hostname);
-          skyLayerVisibleRef.current = false;
-          setSkyLayerVisible(false);
-          aladin.getOverlayImageLayer(SKY_MAP_GLOBAL_LAYER)?.setOpacity(0);
-        })
-        .catch((reason: unknown) => {
-          if (!cancelled && !controller.signal.aborted) {
-            console.warn("[global-mosaic] photographic fallback unavailable", reason);
-          }
-        });
-
-      // First-party HiPS is always requested before optional archive surveys.
-      // A failed external CDS service must not leave the first canvas empty.
-      const globalLayerReady = attachSkyImage(fullSkyHipsUrl(), SKY_MAP_GLOBAL_LAYER)
-        .then((ready) => {
-          if (!ready || cancelled) return false;
-          setGlobalLayerAvailable(true);
-          setSkyLayerOpacity(aladin, skyLayerVisibleRef.current);
-          return true;
-        })
-        .catch((reason: unknown) => {
-          if (!cancelled) {
-            console.warn("[global-mosaic] first-party all-sky tiles unavailable", reason);
-            setSkyWarning(`Mosaïque Sky Map indisponible : ${errorMessage(reason)}`);
-          }
-          return false;
-        });
-
-      const loadedCoverages = new Map<string, LoadedSurveyMoc>();
-      let coverageStarted = false;
-      let coverageInFlight = false;
-      const requestReferenceCoverage = (force = false) => {
-        if (cancelled || coverageInFlight || (coverageStarted && !force)) return;
-        coverageStarted = true;
-        const missingSurveys = FEDERATED_REFERENCE_CANDIDATES.filter(
-          (survey) => !loadedCoverages.has(survey.id),
-        );
-        if (missingSurveys.length === 0) {
-          setCoverageStatus("complete");
-          return;
-        }
-        coverageInFlight = true;
-        setCoverageStatus("loading");
-        // A timeout means the coverage metadata is unknown, NOT that the
-        // scientific image or its sky region has disappeared.
-        void Promise.allSettled(
-          missingSurveys.map(async (survey) => {
-            const moc = await loadSurveyMoc(api, survey.id, { forceRetry: force });
-            return { survey, moc };
-          }),
-        ).then((results) => {
-          coverageInFlight = false;
-          if (cancelled) return;
-          for (const [index, result] of results.entries()) {
-            const survey = missingSurveys[index]!;
-            if (result.status === "fulfilled") {
-              loadedCoverages.set(survey.id, result.value.moc);
-            } else {
-              console.warn("[global-mosaic] optional reference footprint unavailable", survey.id);
-            }
-          }
-          const unavailableCount = FEDERATED_REFERENCE_CANDIDATES.length - loadedCoverages.size;
-          setCoverageUnavailableCount(unavailableCount);
-          setCoverageStatus(
-            unavailableCount === 0
-              ? "complete"
-              : loadedCoverages.size > 0
-                ? "partial"
-                : "unavailable",
-          );
-          scheduleReferenceRefresh();
-        });
-      };
-      retryCoverageRef.current = () => requestReferenceCoverage(true);
-
-      const refreshReferenceBase = async () => {
-        if (cancelled) return;
-        // Full-sky Aitoff projects the celestial sphere inside an ellipse. Pixels
-        // at the rectangle corners can have no RA/Dec; do not ask MOCs to cover
-        // those invalid coordinates, and never let an optional survey kill the map.
-        let viewportPoints: ReturnType<AladinInstance["getFoVCorners"]> = [];
-        let centerPoint: ReturnType<AladinInstance["getRaDec"]> = [ALL_SKY_RA_DEG, ALL_SKY_DEC_DEG];
-        try {
-          const fov = aladin.getFov();
-          const width = Array.isArray(fov) ? fov[0] : Number.NaN;
-          if (Number.isFinite(width) && width < 160) {
-            viewportPoints = aladin.getFoVCorners(3, "ICRS");
-            centerPoint = aladin.getRaDec();
-          }
-        } catch (reason) {
-          console.warn("[global-mosaic] invalid viewport corners; keeping all-sky base", reason);
-        }
-
-        const candidates: ReferenceCoverageCandidate[] = [
-          {
-            id: DEFAULT_REFERENCE_ID,
-            priority: 10,
-            coverage: ALL_SKY_COVERAGE,
-          },
-          ...FEDERATED_REFERENCE_CANDIDATES.flatMap((survey) => {
-            const coverage = loadedCoverages.get(survey.id)?.moc;
-            if (!coverage) return [];
-            return [
-              {
-                id: survey.id,
-                priority: survey.federatedReferencePriority ?? 0,
-                coverage,
-              },
-            ];
-          }),
-        ];
-        const selected =
-          selectBestCoveredReference(candidates, viewportPoints, centerPoint) ??
-          DEFAULT_REFERENCE_ID;
-        // Only the photographic viewing mode automatically changes public
-        // references. The red Sky Map mosaic remains stable in its own mode.
-        if (skyLayerVisibleRef.current) return;
-        const nextReference =
-          selected === DEFAULT_REFERENCE_ID ? FEDERATED_BASE_SURVEY_ID : selected;
-        const nextLayer =
-          nextReference === FEDERATED_BASE_SURVEY_ID
-            ? photoBaseUrlRef.current
-            : loadedCoverages.get(nextReference)?.hipsUrl;
-        if (nextReference === activeReferenceRef.current || !nextLayer) return;
-        const changed = await baseSurvey.select(nextLayer, getHipsSurvey(nextReference).label);
-        if (!changed || cancelled || skyLayerVisibleRef.current) return;
-        setActiveReference(nextReference);
-      };
-
-      const scheduleReferenceRefresh = () => {
-        if (referenceTimer !== null) window.clearTimeout(referenceTimer);
-        referenceTimer = window.setTimeout(() => {
-          referenceTimer = null;
-          void refreshReferenceBase().catch((reason) => {
-            console.warn("[global-mosaic] reference selection failed", reason);
-          });
-        }, 120);
-      };
 
       aladin.on("positionChanged", ({ ra, dec }) => {
         refreshOverlaysRef.current();
-        setCenter({ ra, dec });
-        scheduleReferenceRefresh();
+        readout.set({ ra, dec });
+        controller.requestUpdate();
       });
       aladin.on("zoomChanged", (fov) => {
         refreshOverlaysRef.current();
-        if (Number.isFinite(fov)) {
-          setFovDeg(fov);
-          if (fov < DEEP_REFERENCE_MAX_FOV_DEG) requestReferenceCoverage();
-        }
-        scheduleReferenceRefresh();
+        if (Number.isFinite(fov)) readout.set({ fovDeg: fov });
+        controller.requestUpdate();
       });
       // Clicks on a catalog marker use Aladin's built-in popup. Clicking a
       // photographed star between markers queries the nearest Gaia source.
@@ -437,60 +295,36 @@ export function GlobalMosaicObservatory() {
         }, 160);
       });
 
-      // Automatic high-resolution reference selection is best-effort. A
-      // projection/coverage problem must not abort the base HiPS canvas.
-      try {
-        await refreshReferenceBase();
-      } catch (reason) {
-        console.warn("[global-mosaic] initial survey selection unavailable", reason);
-      }
-
-      const globalLoaded = await globalLayerReady;
-      if (cancelled) return;
-      try {
-        const standard = await fetchPublishedSkyLayer(
-          IVOA_HIPS_POINTER_PATH,
-          IVOA_HIPS_STORAGE_PREFIX,
-          controller.signal,
-          false,
-        );
-        if (!standard || cancelled) return;
-        if (!(await attachSkyImage(standard.hipsUrl, SKY_MAP_STANDARD_LAYER))) return;
-        setHipsPointer(standard.pointer);
-
-        try {
-          const deep = await fetchPublishedSkyLayer(
-            IVOA_HIPS_DEEP_POINTER_PATH,
-            IVOA_HIPS_DEEP_STORAGE_PREFIX,
-            controller.signal,
-            true,
+      void resolveHealthyDss2Mirror(aborter.signal).then((mirror) => {
+        if (cancelled) return;
+        if (!mirror.verified) {
+          setBackgroundWarning(
+            "Aucun serveur du fond DSS2 ne répond. La mosaïque Sky Map et les relevés profonds restent utilisables.",
           );
-          if (deep && !cancelled) {
-            if (await attachSkyImage(deep.hipsUrl, SKY_MAP_DEEP_LAYER)) {
-              setDeepHipsPointer(deep.pointer);
-            }
-          }
-        } catch (reason) {
-          if (!controller.signal.aborted && !cancelled) {
-            console.warn("[global-mosaic] deep Sky Map refinement unavailable", reason);
-          }
+          return;
         }
-
-        setSkyLayerOpacity(aladin, skyLayerVisibleRef.current);
-        if (!cancelled) setSkyWarning(null);
-      } catch (reason) {
-        if (controller.signal.aborted || cancelled) return;
-        console.warn("[global-mosaic] Sky Map refinement unavailable", reason);
-        if (!globalLoaded) {
-          setSkyWarning(`Aucune couche Sky Map publiée n'est disponible : ${errorMessage(reason)}`);
-        }
-      }
+        setMirrorHost(new URL(mirror.url).hostname);
+        controller.addSurvey("dss2", { url: mirror.url, label: describeLayer("dss2").label });
+      });
+      void attachRefinement(
+        controller,
+        "sky-map-standard",
+        IVOA_HIPS_POINTER_PATH,
+        IVOA_HIPS_STORAGE_PREFIX,
+        setHipsPointer,
+      );
+      void attachRefinement(
+        controller,
+        "sky-map-deep",
+        IVOA_HIPS_DEEP_POINTER_PATH,
+        IVOA_HIPS_DEEP_STORAGE_PREFIX,
+        setDeepHipsPointer,
+      );
     };
 
     initialize()
       .catch((reason: unknown) => {
-        if (cancelled) return;
-        setError(errorMessage(reason));
+        if (!cancelled) setError(errorMessage(reason));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -498,23 +332,22 @@ export function GlobalMosaicObservatory() {
 
     return () => {
       cancelled = true;
-      retryCoverageRef.current = null;
-      controller.abort();
-      if (referenceTimer !== null) window.clearTimeout(referenceTimer);
+      aborter.abort();
       if (clickTimer !== null) window.clearTimeout(clickTimer);
-      baseSurveyRef.current?.dispose();
-      baseSurveyRef.current = null;
+      controllerRef.current?.dispose();
+      controllerRef.current = null;
       stellarIdentifierRef.current?.dispose();
       stellarIdentifierRef.current = null;
       const aladin = aladinRef.current;
-      aladin?.off("objectClicked");
-      aladin?.off("click");
-      aladin?.off("positionChanged");
-      aladin?.off("zoomChanged");
       aladinRef.current = null;
-      element.replaceChildren();
+      if (!aladin) return;
+      aladin.off("objectClicked");
+      aladin.off("click");
+      aladin.off("positionChanged");
+      aladin.off("zoomChanged");
+      releaseAladin(aladin, element);
     };
-  }, [retryCount, setActiveReference]);
+  }, [retryCount, readout]);
 
   const showAllSky = () => {
     const aladin = aladinRef.current;
@@ -530,62 +363,20 @@ export function GlobalMosaicObservatory() {
     const aladin = aladinRef.current;
     if (!aladin) return;
     aladin.setProjection(nextProjection);
-    if (nextProjection === "SIN" && fovDeg > 160) aladin.setFoV(LOCAL_FOV_DEG);
+    if (nextProjection === "SIN" && readout.get().fovDeg > 160) aladin.setFoV(LOCAL_FOV_DEG);
   };
 
-  const changeSkyLayerVisibility = () => {
-    const aladin = aladinRef.current;
-    if (!aladin) return;
-    const baseSurvey = baseSurveyRef.current;
-    if (!baseSurvey) return;
-    if (!skyLayerVisible) {
-      void baseSurvey
-        .select(fullSkyHipsUrl(), "Mosaïque Sky Map")
-        .then((changed) => {
-          if (!changed) return;
-          skyLayerVisibleRef.current = true;
-          setSkyLayerVisible(true);
-          photoBaseUrlRef.current = null;
-          setActiveReference(DEFAULT_REFERENCE_ID);
-          setMirrorHost(null);
-        })
-        .catch((reason: unknown) => {
-          setReferenceWarning(`Impossible de rétablir le fond Sky Map : ${errorMessage(reason)}`);
-        });
-      return;
-    }
+  const toggleSkyMap = useCallback(() => {
+    const visible = !skyMapVisible;
+    setSkyMapVisible(visible);
+    controllerRef.current?.setSkyMapVisible(visible);
+  }, [skyMapVisible]);
 
-    // An external comparison should only replace the guaranteed first-party
-    // all-sky background after a real DSS2 tile has passed the health check.
-    void resolveHealthyDss2Mirror()
-      .then(async (mirror) => {
-        if (!mirror.verified) {
-          setReferenceWarning(
-            "Aucun miroir DSS2 n'est disponible actuellement. Sky Map reste affiché.",
-          );
-          return;
-        }
-        if (!(await baseSurvey.select(mirror.url, "DSS2 couleur"))) return;
-        photoBaseUrlRef.current = mirror.url;
-        setMirrorHost(new URL(mirror.url).hostname);
-        skyLayerVisibleRef.current = false;
-        setSkyLayerVisible(false);
-        setActiveReference(FEDERATED_BASE_SURVEY_ID);
-        setReferenceWarning(null);
-      })
-      .catch((reason: unknown) => {
-        setReferenceWarning(`Comparaison DSS2 indisponible : ${errorMessage(reason)}`);
-      });
-  };
-
-  const activeReference =
-    activeReferenceId === DEFAULT_REFERENCE_ID
-      ? {
-          label: "Sky Map — couverture 360°",
-          provider: "Sky Map / HiPS global",
-          maxOrder: GLOBAL_MOSAIC_MAX_ORDER,
-        }
-      : getHipsSurvey(activeReferenceId);
+  // Top to bottom, as a reader would list what covers what.
+  const visibleLayers = LAYER_ORDER.filter((slot) => layerSnapshot.layers.has(slot)).reverse();
+  const failedLayers = LAYER_ORDER.filter(
+    (slot) => layerSnapshot.unavailable.has(slot) || layerSnapshot.missingFootprints.has(slot),
+  );
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -595,12 +386,6 @@ export function GlobalMosaicObservatory() {
             <CardTitle className="mr-auto text-sm text-white">
               Sky Map — mosaïque fédérée haute définition
             </CardTitle>
-            <Badge variant="outline" className="border-cyan-400/30 text-cyan-200">
-              Fond : {activeReference.label} · N{activeReference.maxOrder}
-            </Badge>
-            <Badge variant="outline" className="border-violet-400/30 text-violet-200">
-              Sky Map HiPS
-            </Badge>
             {deepHipsPointer && (
               <Badge variant="outline" className="border-fuchsia-400/30 text-fuchsia-200">
                 Deep N{deepHipsPointer.hips_order}
@@ -627,10 +412,19 @@ export function GlobalMosaicObservatory() {
             <Button
               size="sm"
               variant="secondary"
-              disabled={!globalLayerAvailable && !hipsPointer}
-              onClick={changeSkyLayerVisibility}
+              disabled={!overlayConnection}
+              onClick={toggleSkyMap}
             >
-              {skyLayerVisible ? "Voir le ciel en photo" : "Voir la mosaïque Sky Map"}
+              {skyMapVisible ? "Masquer la mosaïque Sky Map" : "Afficher la mosaïque Sky Map"}
+            </Button>
+            <Button
+              size="sm"
+              variant={veilVisible ? "destructive" : "secondary"}
+              disabled={!overlayConnection || !coverage}
+              aria-pressed={veilVisible}
+              onClick={() => setVeilVisible((visible) => !visible)}
+            >
+              Zones à observer
             </Button>
             <Button size="sm" variant="secondary" onClick={showAllSky}>
               Vue tout ciel
@@ -648,9 +442,7 @@ export function GlobalMosaicObservatory() {
               <option value="AIT">Aitoff — tout ciel</option>
               <option value="SIN">SIN — exploration locale</option>
             </select>
-            <span>
-              RA {center.ra.toFixed(5)}° · Dec {center.dec.toFixed(5)}° · champ {fovDeg.toFixed(3)}°
-            </span>
+            <ViewReadout store={readout} />
           </div>
         </CardHeader>
 
@@ -682,20 +474,12 @@ export function GlobalMosaicObservatory() {
               </div>
             )}
           </div>
-          {referenceWarning && (
+          {backgroundWarning && (
             <p
               className="border-t border-amber-400/20 bg-amber-950/20 p-3 text-xs text-amber-100"
               role="status"
             >
-              {referenceWarning}
-            </p>
-          )}
-          {skyWarning && (
-            <p
-              className="border-t border-amber-400/20 bg-amber-950/20 p-3 text-xs text-amber-100"
-              role="status"
-            >
-              {skyWarning}
+              {backgroundWarning}
             </p>
           )}
           {error && (
@@ -739,28 +523,39 @@ export function GlobalMosaicObservatory() {
           <CardContent className="space-y-3 text-sm">
             <div className="flex items-start gap-3">
               <span
-                className="mt-0.5 size-4 shrink-0 rounded-sm border border-blue-300/50 bg-gradient-to-br from-blue-100 via-indigo-500 to-slate-950"
+                className="mt-0.5 size-4 shrink-0 rounded-sm border border-cyan-300/60 bg-gradient-to-br from-cyan-100 via-cyan-500 to-slate-950"
                 aria-hidden="true"
               />
               <div>
-                <p className="font-medium">Fond public unique</p>
+                <p className="font-medium">Dessus · mosaïque Sky Map</p>
                 <p className="text-xs text-muted-foreground">
-                  Le HiPS Sky Map couvre les 360° du ciel : en rouge les régions non publiées, en
-                  photographie les cellules validées. Les relevés publics peuvent enrichir la vue au
-                  zoom.
+                  Les cellules validées par Sky Map. Elles sont transparentes partout où rien n'a
+                  encore été publié.
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
               <span
-                className="mt-0.5 size-4 shrink-0 rounded-sm border border-cyan-300/60 bg-gradient-to-br from-cyan-100 via-cyan-500 to-slate-950"
+                className="mt-0.5 size-4 shrink-0 rounded-sm border border-blue-300/50 bg-gradient-to-br from-blue-100 via-indigo-500 to-slate-950"
                 aria-hidden="true"
               />
               <div>
-                <p className="font-medium">Dessus · raffinement Sky Map</p>
+                <p className="font-medium">Dessous · relevés publics</p>
                 <p className="text-xs text-muted-foreground">
-                  Les publications Sky Map standard et Deep complètent le fond global. Les relevés
-                  externes ne sont sélectionnés que lorsque leur couverture est confirmée.
+                  Un même point du ciel garde les mêmes relevés à tous les zooms rapprochés : les
+                  étoiles ne se déplacent pas quand la vue devient plus fine.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <span
+                className="mt-0.5 size-4 shrink-0 rounded-sm border border-red-300/60 bg-red-700/50"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="font-medium">Voile rouge · zones à observer</p>
+                <p className="text-xs text-muted-foreground">
+                  Le bouton « Zones à observer » teinte le ciel que Sky Map n'a pas encore couvert.
                 </p>
               </div>
             </div>
@@ -769,23 +564,33 @@ export function GlobalMosaicObservatory() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm">Référence active</CardTitle>
+            <CardTitle className="text-sm">Couches affichées</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate font-medium">{activeReference.label}</p>
-                <p className="truncate text-muted-foreground">{activeReference.provider}</p>
-                {mirrorHost && activeReferenceId === FEDERATED_BASE_SURVEY_ID && (
-                  <p className="truncate text-muted-foreground">Miroir : {mirrorHost}</p>
-                )}
-              </div>
-              <Badge variant="outline" className="shrink-0">
-                N{activeReference.maxOrder}
-              </Badge>
-            </div>
+            <ul className="space-y-2">
+              {visibleLayers.map((slot) => {
+                const layer = describeLayer(slot);
+                return (
+                  <li key={slot} className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{layer.label}</p>
+                      <p className="truncate text-muted-foreground">
+                        {slot === "dss2" && mirrorHost ? `Miroir : ${mirrorHost}` : layer.provider}
+                      </p>
+                    </div>
+                    <Badge variant="outline" className="shrink-0">
+                      {layerSnapshot.layers.get(slot) === "loading"
+                        ? "chargement"
+                        : layer.maxOrder !== undefined
+                          ? `N${layer.maxOrder}`
+                          : "actif"}
+                    </Badge>
+                  </li>
+                );
+              })}
+            </ul>
             <p className="text-muted-foreground">
-              Le sélecteur réévalue automatiquement la couverture après pan ou zoom.
+              Du dessus vers le dessous. Une couche hors du champ est retirée de la mémoire.
             </p>
           </CardContent>
         </Card>
@@ -832,8 +637,8 @@ export function GlobalMosaicObservatory() {
           </CardHeader>
           <CardContent className="space-y-2 text-xs text-muted-foreground">
             <p>
-              Le fond passe à DESI, Pan-STARRS, Euclid ou HST uniquement lorsque le champ affiché
-              est réellement contenu dans leur couverture MOC.
+              Pan-STARRS sert de fond au nord de −30°, DSS2 et DESI au sud. À fort zoom, Euclid et
+              PHAT se superposent uniquement à l'intérieur de leur empreinte réelle.
             </p>
             <p>
               Sky Map publie séparément une pyramide Deep N10–N14, calculée uniquement avec les
@@ -843,28 +648,21 @@ export function GlobalMosaicObservatory() {
               Les données de bandes incompatibles restent des produits séparés ; leur combinaison
               visuelle n'altère jamais les FITS scientifiques sources.
             </p>
-            {fovDeg < DEEP_REFERENCE_MAX_FOV_DEG && coverageStatus === "loading" && (
-              <p role="status" className="text-cyan-200">
-                Vérification des empreintes des relevés profonds…
-              </p>
+            {failedLayers.length > 0 && (
+              <div
+                className="space-y-2 rounded-md border border-amber-400/20 bg-amber-950/20 p-3"
+                role="status"
+              >
+                <p className="text-amber-100">
+                  Sans réponse pour le moment :{" "}
+                  {failedLayers.map((slot) => describeLayer(slot).label).join(", ")}. Les autres
+                  couches restent affichées.
+                </p>
+                <Button size="sm" variant="outline" onClick={() => controllerRef.current?.retry()}>
+                  Réessayer
+                </Button>
+              </div>
             )}
-            {fovDeg < DEEP_REFERENCE_MAX_FOV_DEG &&
-              (coverageStatus === "partial" || coverageStatus === "unavailable") && (
-                <div
-                  className="space-y-2 rounded-md border border-amber-400/20 bg-amber-950/20 p-3"
-                  role="status"
-                >
-                  <p className="text-amber-100">
-                    {coverageUnavailableCount} empreinte(s) MOC distante(s) non joignable(s). Ce
-                    sont les métadonnées de couverture qui manquent, pas les photos du ciel. Le fond
-                    reste disponible, mais la sélection automatique de certaines couches profondes
-                    est temporairement limitée.
-                  </p>
-                  <Button size="sm" variant="outline" onClick={() => retryCoverageRef.current?.()}>
-                    Réessayer les relevés profonds
-                  </Button>
-                </div>
-              )}
           </CardContent>
         </Card>
       </div>

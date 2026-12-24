@@ -13,7 +13,7 @@ export const Route = createFileRoute("/mosaic")({
       {
         name: "description",
         content:
-          "Explorez toute la sphère céleste : zones rouges non couvertes, photos Sky Map sur les cellules déjà publiées et navigation continue par pan et zoom.",
+          "Explorez toute la sphère céleste : photos Sky Map sur les cellules déjà publiées, relevés publics alentour et navigation continue par pan et zoom.",
       },
     ],
   }),
@@ -27,7 +27,7 @@ function MosaicPage() {
     <main className="min-h-[100dvh] bg-background pb-24">
       <PageHeader
         title="Mosaïque de l’univers"
-        subtitle="Une carte tout-ciel continue : rouge là où Sky Map doit encore observer, photo là où une génération scientifique est publiée"
+        subtitle="Une carte tout-ciel continue : les photos Sky Map par-dessus les grands relevés publics"
       />
       <div className="mx-auto max-w-7xl space-y-5 px-4 pt-6">
         <div className="grid gap-3 md:grid-cols-4">
@@ -69,10 +69,11 @@ function MosaicPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
           <div>
-            <p className="font-semibold">Une zone est rouge ?</p>
+            <p className="font-semibold">Une zone reste à observer ?</p>
             <p className="text-xs text-muted-foreground">
-              Déposez un RAW : après astrométrie et qualification scientifique, une contribution
-              retenue peut progressivement remplacer le rouge par une vraie tuile photographique.
+              Affichez « Zones à observer » pour les voir en rouge, puis déposez un RAW : après
+              astrométrie et qualification scientifique, une contribution retenue peut devenir une
+              vraie tuile photographique.
             </p>
           </div>
           <Button asChild>

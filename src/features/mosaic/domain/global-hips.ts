@@ -1,18 +1,8 @@
 export const GLOBAL_MOSAIC_HIPS_URL = "/api/mosaic/hips";
 export const GLOBAL_MOSAIC_MAX_ORDER = 9;
 export const GLOBAL_MOSAIC_MIN_PHOTO_ORDER = 0;
-export const GLOBAL_MOSAIC_ALLSKY_ORDER = 3;
-export const GLOBAL_MOSAIC_ALLSKY_PATH = `Norder${GLOBAL_MOSAIC_ALLSKY_ORDER}/Allsky.webp`;
-
-// Lossless 512×512 WebP filled with the uncovered Sky Map red (#68121c).
-// Hex decoding is deterministic in Node and browsers and avoids atob() during
-// server route module initialization.
-const GLOBAL_MOSAIC_RED_TILE_HEX =
-  "524946462e000000574542505650384c220000002fffc17f00075089a295a3ff018140b2bff70c45f43fe33ffff9cf7ffef39ffffc1f";
-export const GLOBAL_MOSAIC_RED_TILE_BYTES = Uint8Array.from(
-  GLOBAL_MOSAIC_RED_TILE_HEX.match(/.{2}/g) ?? [],
-  (byte) => Number.parseInt(byte, 16),
-);
+/** Pixels sampled at exact HEALPix positions; older renders are never served. */
+export const GLOBAL_MOSAIC_GEOMETRY_VERSION = "nested-icrs-cds-png-orientation-v3";
 
 export interface GlobalMosaicTileRequest {
   order: number;
@@ -26,8 +16,18 @@ export function healpixDirectory(index: number): number {
   return Math.floor(index / 10_000) * 10_000;
 }
 
-export function isGlobalMosaicAllskyPath(path: string): boolean {
-  return path.replace(/^\/+|\/+$/g, "") === GLOBAL_MOSAIC_ALLSKY_PATH;
+/**
+ * Tile addresses may start with the publication revision ("r-<16 hex>/…").
+ * Their content then never changes, so browsers and the CDN keep them for good.
+ */
+export function splitGlobalMosaicPath(path: string): { revision: string | null; path: string } {
+  const normalized = path.replace(/^\/+|\/+$/g, "");
+  const match = /^r-([0-9a-f]{16})\/(.+)$/.exec(normalized);
+  return match ? { revision: match[1]!, path: match[2]! } : { revision: null, path: normalized };
+}
+
+export function versionedGlobalMosaicUrl(rootUrl: string, revision: string): string {
+  return `${rootUrl}/r-${revision}`;
 }
 
 export function parseGlobalMosaicTilePath(path: string): GlobalMosaicTileRequest | null {
@@ -59,7 +59,7 @@ export function buildGlobalMosaicProperties(): string {
   return [
     "creator_did = ivo://sky-map-companion/global-mosaic",
     "obs_title = Sky Map Companion — mosaïque tout-ciel",
-    "obs_description = Atlas HEALPix global : rouge lorsque Sky Map ne possède pas encore de donnée, photographie lorsqu'une tuile scientifique courante est publiée.",
+    "obs_description = Atlas HEALPix global : transparent lorsque Sky Map ne possède pas encore de donnée, photographie lorsqu'une tuile scientifique courante est publiée.",
     "dataproduct_type = image",
     "hips_version = 1.4",
     "hips_release_date = 2026-08-10T00:00Z",

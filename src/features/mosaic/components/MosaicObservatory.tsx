@@ -3,10 +3,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DEFAULT_HIPS_SURVEY_ID, getHipsSurvey, HIPS_SURVEYS } from "../domain/hips-surveys";
-import { ALADIN_LITE_VERSION, loadAladinLite, type AladinInstance } from "../lib/aladin-lite";
+import {
+  ALADIN_LITE_VERSION,
+  loadAladinLite,
+  releaseAladin,
+  type AladinInstance,
+} from "../lib/aladin-lite";
 import { GLOBAL_MOSAIC_HIPS_URL } from "../domain/global-hips";
 import { createBaseSurveyController } from "../lib/base-survey";
 import { SkyOverlayPanel } from "./SkyOverlayPanel";
+import { ViewReadout } from "./ViewReadout";
+import { createViewReadoutStore } from "../lib/view-readout-store";
 import { useSkyOverlays, type SkyOverlayConnection } from "../hooks/useSkyOverlays";
 
 const M31_RA_DEG = 10.6847;
@@ -30,8 +37,9 @@ export function MosaicObservatory() {
   const overlays = useSkyOverlays(connection, "sky-map:comparison-overlays:v1");
   const refreshOverlaysRef = useRef(overlays.refreshViewport);
   refreshOverlaysRef.current = overlays.refreshViewport;
-  const [center, setCenter] = useState({ ra: M31_RA_DEG, dec: M31_DEC_DEG });
-  const [fovDeg, setFovDeg] = useState(INITIAL_FOV_DEG);
+  const [readout] = useState(() =>
+    createViewReadoutStore({ ra: M31_RA_DEG, dec: M31_DEC_DEG, fovDeg: INITIAL_FOV_DEG }),
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const survey = useMemo(() => getHipsSurvey(surveyId), [surveyId]);
@@ -65,19 +73,19 @@ export function MosaicObservatory() {
         });
         aladin.gotoRaDec(M31_RA_DEG, M31_DEC_DEG);
         aladin.on("positionChanged", ({ ra, dec }) => {
-          setCenter({ ra, dec });
+          readout.set({ ra, dec });
           refreshOverlaysRef.current();
         });
         aladin.on("zoomChanged", (fov) => {
           refreshOverlaysRef.current();
-          if (Number.isFinite(fov)) setFovDeg(fov);
+          if (Number.isFinite(fov)) readout.set({ fovDeg: fov });
         });
         aladinRef.current = aladin;
         baseSurveyRef.current = createBaseSurveyController(api, aladin);
         setConnection({ api, aladin });
         const initialFov = aladin.getFov();
         const width = Array.isArray(initialFov) ? initialFov[0] : Number.NaN;
-        if (Number.isFinite(width)) setFovDeg(width);
+        if (Number.isFinite(width)) readout.set({ fovDeg: width });
         setError(null);
       })
       .catch((reason: unknown) => {
@@ -95,9 +103,9 @@ export function MosaicObservatory() {
       baseSurveyRef.current?.dispose();
       baseSurveyRef.current = null;
       aladinRef.current = null;
-      element.replaceChildren();
+      if (aladin) releaseAladin(aladin, element);
     };
-  }, [viewerRetry]);
+  }, [viewerRetry, readout]);
 
   useEffect(() => {
     if (!connection) return;
@@ -164,9 +172,7 @@ export function MosaicObservatory() {
                 </option>
               ))}
             </select>
-            <span>
-              RA {center.ra.toFixed(5)}° · Dec {center.dec.toFixed(5)}° · champ {fovDeg.toFixed(3)}°
-            </span>
+            <ViewReadout store={readout} />
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -239,8 +245,8 @@ export function MosaicObservatory() {
               les détails et les longueurs d’onde avec la mosaïque Sky Map propriétaire.
             </p>
             <p>
-              La vue tout-ciel Sky Map située au-dessus reste la carte principale : ses zones rouges
-              représentent les cellules encore non couvertes et ses zones photo les tuiles publiées.
+              La vue tout-ciel Sky Map située au-dessus reste la carte principale : son bouton «
+              Zones à observer » teinte en rouge les cellules encore non couvertes.
             </p>
           </CardContent>
         </Card>
