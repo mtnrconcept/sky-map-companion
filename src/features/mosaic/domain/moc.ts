@@ -53,6 +53,14 @@ export class SkyMoc {
     return SkyMoc.fromRanges(ranges);
   }
 
+  static union(mocs: Iterable<SkyMoc>): SkyMoc {
+    const ranges: Array<readonly [number, number]> = [];
+    for (const moc of mocs) {
+      for (let i = 0; i < moc.starts.length; i += 1) ranges.push([moc.starts[i]!, moc.ends[i]!]);
+    }
+    return SkyMoc.fromRanges(ranges);
+  }
+
   get isEmpty(): boolean {
     return this.starts.length === 0;
   }

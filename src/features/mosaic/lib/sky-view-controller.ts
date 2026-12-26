@@ -1,8 +1,10 @@
 import {
-  footprintsNeeded,
+  deepSkyNeeded,
   LAYER_ORDER,
   OPAQUE_SLOTS,
+  opacityAt,
   planLayers,
+  type DeepSlot,
   type LayerSlot,
 } from "../domain/layer-plan";
 import type { SkyMoc } from "../domain/moc";
@@ -14,7 +16,7 @@ import {
   type ImageLayerSpec,
   type ImageLayerState,
 } from "./image-layer-stack";
-import { awaitTilesSettled } from "./tile-activity";
+import { awaitTiles } from "./tile-activity";
 
 /** Evaluated during a zoom, not only after it: sharper tiles start loading early. */
 const UPDATE_INTERVAL_MS = 120;
@@ -35,10 +37,17 @@ export interface SkyViewSnapshot {
 
 export interface SkyViewControllerOptions {
   surveys: ReadonlyMap<LayerSlot, SurveySource>;
-  skyMap: SurveySource;
+  /** The survey Aladin was started with. */
+  initial: { slot: LayerSlot; source: SurveySource };
+  loadDeepSky: () => Promise<Record<"coverage" | "interiors", ReadonlyMap<DeepSlot, SkyMoc>>>;
   onChange: (snapshot: SkyViewSnapshot) => void;
   /** Called after image layers changed, e.g. to keep a comparison on top. */
   onStackChange?: () => void;
+}
+
+function readPixelScale(aladin: AladinInstance): number | null {
+  const scale = (aladin.getFov()[0] * 3_600) / aladin.getSize()[0];
+  return Number.isFinite(scale) && scale > 0 ? scale : null;
 }
 
 /** Positions seen on screen, on a regular grid. */
@@ -75,7 +84,7 @@ export function createSkyViewController(
 ) {
   const lifetime = new AbortController();
   const sources = new Map<LayerSlot, SurveySource>(options.surveys);
-  sources.set("sky-map", options.skyMap);
+  sources.set(options.initial.slot, options.initial.source);
   const coverage = new Map<LayerSlot, SkyMoc>();
   const footprintRequests = new Set<LayerSlot>();
   const missingFootprints = new Set<LayerSlot>();
@@ -83,7 +92,11 @@ export function createSkyViewController(
   const triedMirrors = new Map<LayerSlot, number>();
   const refinements = new Set<LayerSlot>();
   const retryTimers = new Set<ReturnType<typeof setTimeout>>();
-  let skyMapVisible = true;
+  let skyMapVisible = false;
+  let deepImagesVisible = true;
+  let sharpeningVisible = true;
+  let deepSkyRequested = false;
+  let interiors: ReadonlyMap<LayerSlot, SkyMoc> = new Map();
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
   let lastUpdate = Number.NEGATIVE_INFINITY;
 
@@ -98,7 +111,7 @@ export function createSkyViewController(
 
   const stack = createImageLayerStack<LayerSlot>(api, aladin, {
     order: LAYER_ORDER,
-    awaitTiles: awaitTilesSettled,
+    awaitTiles,
     onChange: () => {
       publish();
       options.onStackChange?.();
@@ -146,18 +159,37 @@ export function createSkyViewController(
       });
   };
 
+  const loadDeepSky = () => {
+    if (deepSkyRequested) return;
+    deepSkyRequested = true;
+    options
+      .loadDeepSky()
+      .then((deepSky) => {
+        for (const [slot, moc] of deepSky.coverage) coverage.set(slot, moc);
+        interiors = deepSky.interiors;
+        requestUpdate();
+      })
+      .catch((reason: unknown) => {
+        deepSkyRequested = false;
+        console.warn("[global-mosaic] deep coverage unavailable", reason);
+      });
+  };
+
   const update = () => {
     lastUpdate = performance.now();
     const view = readSkyView(aladin);
     if (!view) return;
-    for (const slot of footprintsNeeded(view)) loadFootprint(slot);
+    if (deepSkyNeeded(view)) loadDeepSky();
     const absent = LAYER_ORDER.filter((slot) => !sources.has(slot));
     const plan = planLayers({
       view,
       coverage,
+      interiors,
       current: new Set(stack.states().keys()),
       unavailable: new Set([...unavailable, ...absent]),
       skyMapVisible,
+      deepImagesVisible,
+      sharpeningVisible,
       refinements,
     });
     stack.set(
@@ -170,7 +202,11 @@ export function createSkyViewController(
   };
 
   function requestUpdate() {
-    if (lifetime.signal.aborted || updateTimer !== undefined) return;
+    if (lifetime.signal.aborted) return;
+    // Opacity follows every zoom step; choosing the layers can wait a little.
+    const scale = readPixelScale(aladin);
+    if (scale !== null) stack.fade((slot) => opacityAt(slot, scale));
+    if (updateTimer !== undefined) return;
     const delay = Math.max(0, UPDATE_INTERVAL_MS - (performance.now() - lastUpdate));
     updateTimer = setTimeout(() => {
       updateTimer = undefined;
@@ -178,7 +214,11 @@ export function createSkyViewController(
     }, delay);
   }
 
-  stack.adopt({ slot: "sky-map", ...options.skyMap, opaque: false });
+  stack.adopt({
+    slot: options.initial.slot,
+    ...options.initial.source,
+    opaque: OPAQUE_SLOTS.has(options.initial.slot),
+  });
 
   return {
     requestUpdate,
@@ -195,6 +235,14 @@ export function createSkyViewController(
     },
     setSkyMapVisible(visible: boolean) {
       skyMapVisible = visible;
+      requestUpdate();
+    },
+    setSharpeningVisible(visible: boolean) {
+      sharpeningVisible = visible;
+      requestUpdate();
+    },
+    setDeepImagesVisible(visible: boolean) {
+      deepImagesVisible = visible;
       requestUpdate();
     },
     retry() {

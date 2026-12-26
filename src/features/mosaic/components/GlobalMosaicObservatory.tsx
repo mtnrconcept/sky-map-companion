@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Layers } from "lucide-react";
+import { Layers, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,8 +20,8 @@ import {
   parseIvoaHipsPointer,
   type IvoaHipsPointer,
 } from "../domain/ivoa-hips";
-import { LAYER_ORDER, type LayerSlot } from "../domain/layer-plan";
-import type { SkyMoc } from "../domain/moc";
+import { DEEP_FADE, LAYER_ORDER, type LayerSlot } from "../domain/layer-plan";
+import { SkyMoc } from "../domain/moc";
 import {
   ALADIN_LITE_VERSION,
   loadAladinLite,
@@ -29,6 +29,7 @@ import {
   type AladinInstance,
 } from "../lib/aladin-lite";
 import { drawCellOutline } from "../lib/cell-outline";
+import { loadDeepSky } from "../lib/deep-sky";
 import { resolveHealthyDss2Mirror } from "../lib/hips-health";
 import { loadPublishedCoverage } from "../lib/hips-moc";
 import {
@@ -37,7 +38,8 @@ import {
   type SurveySource,
 } from "../lib/sky-view-controller";
 import { createStellarIdentifier, type StellarIdentifier } from "../lib/stellar-identification";
-import { drawUncoveredVeil } from "../lib/uncovered-veil";
+import { drawSkyZones } from "../lib/sky-zones";
+import { createSharpSky, SHARP_SKY_ORDER, type SharpSky } from "../sharpen/sharp-sky";
 import { createViewReadoutStore } from "../lib/view-readout-store";
 import { useSkyOverlays, type SkyOverlayConnection } from "../hooks/useSkyOverlays";
 import { SelectedCellCard } from "./SelectedCellCard";
@@ -49,8 +51,9 @@ const ALL_SKY_DEC_DEG = 0;
 const ALL_SKY_FOV_DEG = 360;
 const LOCAL_FOV_DEG = 120;
 const DERIVED_BUCKET = "astro-derived";
-/** The map opens without waiting longer than this for its own coverage. */
-const COVERAGE_STARTUP_TIMEOUT_MS = 3_000;
+const COVERAGE_TIMEOUT_MS = 15_000;
+const UNCOVERED_ZONE = { name: "Zones à observer", color: "#b91c1c" };
+const DEEP_ZONE = { name: "Zones ultra-détaillées", color: "#22d3ee" };
 const SKY_MAP_LABEL = "Mosaïque Sky Map";
 const NO_LAYERS: SkyViewSnapshot = {
   layers: new Map(),
@@ -59,6 +62,7 @@ const NO_LAYERS: SkyViewSnapshot = {
 };
 
 type Projection = "AIT" | "SIN";
+type Zones = "uncovered" | "deep";
 
 interface MasterSummary {
   object_id: string;
@@ -70,7 +74,6 @@ interface PublishedSkyLayer {
   hipsUrl: string;
 }
 
-/** DSS2 is added later, once one of its mirrors has really served a tile. */
 function publicSurveySources(): Map<LayerSlot, SurveySource> {
   const sources = new Map<LayerSlot, SurveySource>();
   for (const { layerSlot, serviceUrl, label } of HIPS_SURVEYS) {
@@ -82,6 +85,13 @@ function publicSurveySources(): Map<LayerSlot, SurveySource> {
 function describeLayer(slot: LayerSlot): { label: string; provider: string; maxOrder?: number } {
   const survey = surveyForLayer(slot);
   if (survey) return survey;
+  if (slot === "dss2-sharp") {
+    return {
+      label: "Étoiles et détails affinés",
+      provider: "Pan-STARRS",
+      maxOrder: SHARP_SKY_ORDER,
+    };
+  }
   if (slot === "sky-map") {
     return { label: SKY_MAP_LABEL, provider: "Sky Map", maxOrder: GLOBAL_MOSAIC_MAX_ORDER };
   }
@@ -166,9 +176,12 @@ export function GlobalMosaicObservatory({
   const [deepHipsPointer, setDeepHipsPointer] = useState<IvoaHipsPointer | null>(null);
   const [mirrorHost, setMirrorHost] = useState<string | null>(null);
   const [layerSnapshot, setLayerSnapshot] = useState<SkyViewSnapshot>(NO_LAYERS);
-  const [skyMapVisible, setSkyMapVisible] = useState(true);
-  const [coverage, setCoverage] = useState<SkyMoc | null>(null);
-  const [veilVisible, setVeilVisible] = useState(false);
+  const sharpSkyRef = useRef<SharpSky | null>(null);
+  const [sharpened, setSharpened] = useState(false);
+  const [deepImagesVisible, setDeepImagesVisible] = useState(true);
+  const [skyMapVisible, setSkyMapVisible] = useState(false);
+  const [zones, setZones] = useState<Zones | null>(null);
+  const [zoneMocs, setZoneMocs] = useState<Partial<Record<Zones, SkyMoc>>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -196,10 +209,52 @@ export function GlobalMosaicObservatory({
     stellarIdentifierRef.current?.setEnabled(stellarEnabled);
   }, [stellarEnabled]);
 
+  const zoneMoc = zones ? zoneMocs[zones] : undefined;
   useEffect(() => {
-    if (!overlayConnection || !coverage || !veilVisible) return;
-    return drawUncoveredVeil(overlayConnection.api, overlayConnection.aladin, coverage);
-  }, [overlayConnection, coverage, veilVisible]);
+    if (!overlayConnection || !zones || !zoneMoc) return;
+    return drawSkyZones(
+      overlayConnection.api,
+      overlayConnection.aladin,
+      zoneMoc,
+      zones === "deep" ? DEEP_ZONE : UNCOVERED_ZONE,
+    );
+  }, [overlayConnection, zones, zoneMoc]);
+
+  // Our own coverage is only read by visitors who ask for it.
+  useEffect(() => {
+    if (!overlayConnection || (!skyMapVisible && zones !== "uncovered")) return;
+    let cancelled = false;
+    const rootUrl = new URL(GLOBAL_MOSAIC_HIPS_URL, window.location.origin).href;
+    void loadPublishedCoverage(rootUrl, COVERAGE_TIMEOUT_MS).then((published) => {
+      if (cancelled) return;
+      controllerRef.current?.addSurvey("sky-map", {
+        url: published ? versionedGlobalMosaicUrl(rootUrl, published.revision) : rootUrl,
+        label: SKY_MAP_LABEL,
+      });
+      if (published) {
+        const uncovered = published.moc.complement();
+        setZoneMocs((current) => ({ ...current, uncovered }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [overlayConnection, skyMapVisible, zones]);
+
+  useEffect(() => {
+    if (zones !== "deep") return;
+    let cancelled = false;
+    loadDeepSky()
+      .then(({ coverage }) => {
+        if (cancelled) return;
+        const deep = SkyMoc.union(coverage.values());
+        setZoneMocs((current) => ({ ...current, deep }));
+      })
+      .catch((reason: unknown) => console.warn("[global-mosaic] deep zones unavailable", reason));
+    return () => {
+      cancelled = true;
+    };
+  }, [zones]);
 
   useEffect(() => {
     if (!overlayConnection || !selectedCell) return;
@@ -239,23 +294,44 @@ export function GlobalMosaicObservatory({
       setDeepHipsPointer(null);
       setMirrorHost(null);
       setLayerSnapshot(NO_LAYERS);
-      setCoverage(null);
-      setSkyMapVisible(true);
+      setSkyMapVisible(false);
+      setDeepImagesVisible(true);
 
-      const rootUrl = new URL(GLOBAL_MOSAIC_HIPS_URL, window.location.origin).href;
-      const [api, published] = await Promise.all([
+      const [api, mirror] = await Promise.all([
         loadAladinLite(),
-        loadPublishedCoverage(rootUrl, COVERAGE_STARTUP_TIMEOUT_MS),
+        resolveHealthyDss2Mirror(aborter.signal),
       ]);
       if (cancelled) return;
-      const skyMapUrl = published ? versionedGlobalMosaicUrl(rootUrl, published.revision) : rootUrl;
-      setCoverage(published?.moc ?? null);
+      const sharpSky = mirror.verified ? createSharpSky(mirror.url) : null;
+      sharpSkyRef.current = sharpSky;
+      setSharpened(sharpSky !== null);
+      // Aladin starts on a server that has just answered: a stalled survey
+      // would block its whole image queue. Our own server is the last resort.
+      const initial: { slot: LayerSlot; source: SurveySource } = mirror.verified
+        ? {
+            slot: "dss2",
+            source: {
+              url: sharpSky?.backgroundUrl ?? mirror.url,
+              label: describeLayer("dss2").label,
+            },
+          }
+        : {
+            slot: "sky-map",
+            source: {
+              url: new URL(GLOBAL_MOSAIC_HIPS_URL, window.location.origin).href,
+              label: SKY_MAP_LABEL,
+            },
+          };
+      if (mirror.verified) setMirrorHost(new URL(mirror.url).hostname);
+      else {
+        setBackgroundWarning(
+          "Aucun serveur du fond DSS2 ne répond. Les autres relevés restent utilisables en zoomant.",
+        );
+      }
 
-      // Aladin starts on our own server: a stalled remote survey would block
-      // its whole image queue. Public surveys are placed underneath afterwards.
       element.replaceChildren();
       const aladin = api.aladin(element, {
-        survey: skyMapUrl,
+        survey: initial.source.url,
         fov: ALL_SKY_FOV_DEG,
         projection: "AIT",
         cooFrame: "ICRS",
@@ -272,11 +348,18 @@ export function GlobalMosaicObservatory({
       aladinRef.current = aladin;
       const controller = createSkyViewController(api, aladin, {
         surveys: publicSurveySources(),
-        skyMap: { url: skyMapUrl, label: SKY_MAP_LABEL },
+        initial,
+        loadDeepSky,
         onChange: setLayerSnapshot,
         onStackChange: () => restoreImageOrderRef.current(),
       });
       controllerRef.current = controller;
+      if (sharpSky) {
+        controller.addSurvey("dss2-sharp", {
+          url: sharpSky.detailUrl,
+          label: describeLayer("dss2-sharp").label,
+        });
+      }
       setOverlayConnection({ api, aladin });
       // Precise click identification is independent of the all-sky catalogues.
       const identifier = createStellarIdentifier(aladin);
@@ -316,17 +399,6 @@ export function GlobalMosaicObservatory({
         }, 160);
       });
 
-      void resolveHealthyDss2Mirror(aborter.signal).then((mirror) => {
-        if (cancelled) return;
-        if (!mirror.verified) {
-          setBackgroundWarning(
-            "Aucun serveur du fond DSS2 ne répond. La mosaïque Sky Map et les relevés profonds restent utilisables.",
-          );
-          return;
-        }
-        setMirrorHost(new URL(mirror.url).hostname);
-        controller.addSurvey("dss2", { url: mirror.url, label: describeLayer("dss2").label });
-      });
       void attachRefinement(
         controller,
         "sky-map-standard",
@@ -359,8 +431,11 @@ export function GlobalMosaicObservatory({
       controllerRef.current = null;
       stellarIdentifierRef.current?.dispose();
       stellarIdentifierRef.current = null;
+      const sharpSky = sharpSkyRef.current;
+      sharpSkyRef.current = null;
       const aladin = aladinRef.current;
       aladinRef.current = null;
+      sharpSky?.dispose();
       if (!aladin) return;
       aladin.off("objectClicked");
       aladin.off("click");
@@ -387,14 +462,42 @@ export function GlobalMosaicObservatory({
     if (nextProjection === "SIN" && readout.get().fovDeg > 160) aladin.setFoV(LOCAL_FOV_DEG);
   };
 
+  const toggleSharpening = (enabled: boolean) => {
+    if (!sharpSkyRef.current) return;
+    setSharpened(enabled);
+    controllerRef.current?.setSharpeningVisible(enabled);
+  };
+
+  const toggleDeepImages = (visible: boolean) => {
+    setDeepImagesVisible(visible);
+    controllerRef.current?.setDeepImagesVisible(visible);
+  };
+
   const toggleSkyMap = useCallback(() => {
     const visible = !skyMapVisible;
     setSkyMapVisible(visible);
     controllerRef.current?.setSkyMapVisible(visible);
   }, [skyMapVisible]);
 
+  const showDeepImage = async () => {
+    try {
+      const { targets } = await loadDeepSky();
+      const target = targets[Math.floor(Math.random() * targets.length)];
+      const aladin = aladinRef.current;
+      if (!aladin || !target) return;
+      aladin.gotoRaDec(target[0], target[1]);
+      // The widest view at which deep images are fully visible on this screen.
+      aladin.setFoV((DEEP_FADE.to * 0.95 * aladin.getSize()[0]) / 3_600);
+    } catch (reason) {
+      console.warn("[global-mosaic] deep images unavailable", reason);
+    }
+  };
+
+  const toggleZones = (next: Zones) => setZones((current) => (current === next ? null : next));
+
   // Top to bottom, as a reader would list what covers what.
   const visibleLayers = LAYER_ORDER.filter((slot) => layerSnapshot.layers.has(slot)).reverse();
+  const credits = visibleLayers.flatMap((slot) => surveyForLayer(slot)?.credit ?? []);
   const failedLayers = LAYER_ORDER.filter(
     (slot) => layerSnapshot.unavailable.has(slot) || layerSnapshot.missingFootprints.has(slot),
   );
@@ -430,6 +533,28 @@ export function GlobalMosaicObservatory({
                 Chargement des couches célestes…
               </span>
             )}
+            <Button size="sm" disabled={!overlayConnection} onClick={() => void showDeepImage()}>
+              <Sparkles className="mr-1 size-4" aria-hidden="true" />
+              Voir une image ultra-détaillée
+            </Button>
+            <Button
+              size="sm"
+              variant={zones === "deep" ? "default" : "secondary"}
+              disabled={!overlayConnection}
+              aria-pressed={zones === "deep"}
+              onClick={() => toggleZones("deep")}
+            >
+              Zones ultra-détaillées
+            </Button>
+            <Button
+              size="sm"
+              variant={zones === "uncovered" ? "destructive" : "secondary"}
+              disabled={!overlayConnection}
+              aria-pressed={zones === "uncovered"}
+              onClick={() => toggleZones("uncovered")}
+            >
+              Zones à observer
+            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -437,15 +562,6 @@ export function GlobalMosaicObservatory({
               onClick={toggleSkyMap}
             >
               {skyMapVisible ? "Masquer la mosaïque Sky Map" : "Afficher la mosaïque Sky Map"}
-            </Button>
-            <Button
-              size="sm"
-              variant={veilVisible ? "destructive" : "secondary"}
-              disabled={!overlayConnection || !coverage}
-              aria-pressed={veilVisible}
-              onClick={() => setVeilVisible((visible) => !visible)}
-            >
-              Zones à observer
             </Button>
             <Button size="sm" variant="secondary" onClick={showAllSky}>
               Vue tout ciel
@@ -498,6 +614,19 @@ export function GlobalMosaicObservatory({
               </div>
             )}
           </div>
+          {credits.length > 0 && (
+            <p className="border-t border-white/10 px-3 py-2 text-[11px] text-slate-300">
+              Images :{" "}
+              {credits.map(({ text, url }, position) => (
+                <span key={url}>
+                  {position > 0 && " · "}
+                  <a className="underline" href={url} target="_blank" rel="noreferrer">
+                    {text}
+                  </a>
+                </span>
+              ))}
+            </p>
+          )}
           {backgroundWarning && (
             <p
               className="border-t border-amber-400/20 bg-amber-950/20 p-3 text-xs text-amber-100"
@@ -517,7 +646,7 @@ export function GlobalMosaicObservatory({
         </CardContent>
       </Card>
 
-      <div className="grid content-start gap-4">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
         <div
           ref={layersPanelRef}
           tabIndex={-1}
@@ -555,10 +684,10 @@ export function GlobalMosaicObservatory({
                 aria-hidden="true"
               />
               <div>
-                <p className="font-medium">Dessus · mosaïque Sky Map</p>
+                <p className="font-medium">Au zoom maximal · images ultra-détaillées</p>
                 <p className="text-xs text-muted-foreground">
-                  Les cellules validées par Sky Map. Elles sont transparentes partout où rien n'a
-                  encore été publié.
+                  Webb, Hubble et Euclid prennent le relais là où ils ont photographié le ciel, avec
+                  des étoiles deux à quatre fois plus fines que le fond.
                 </p>
               </div>
             </div>
@@ -568,10 +697,10 @@ export function GlobalMosaicObservatory({
                 aria-hidden="true"
               />
               <div>
-                <p className="font-medium">Dessous · relevés publics</p>
+                <p className="font-medium">Partout · fond DSS2 affiné</p>
                 <p className="text-xs text-muted-foreground">
-                  Un même point du ciel garde les mêmes relevés à tous les zooms rapprochés : les
-                  étoiles ne se déplacent pas quand la vue devient plus fine.
+                  Les nébuleuses et leurs couleurs viennent de DSS2. Au nord de −30°, les étoiles y
+                  sont remplacées par celles de Pan-STARRS, deux à trois fois plus fines.
                 </p>
               </div>
             </div>
@@ -583,7 +712,7 @@ export function GlobalMosaicObservatory({
               <div>
                 <p className="font-medium">Voile rouge · zones à observer</p>
                 <p className="text-xs text-muted-foreground">
-                  Le bouton « Zones à observer » teinte le ciel que Sky Map n'a pas encore couvert.
+                  Le ciel que les contributions Sky Map n'ont pas encore couvert.
                 </p>
               </div>
             </div>
@@ -620,6 +749,23 @@ export function GlobalMosaicObservatory({
             <p className="text-muted-foreground">
               Du dessus vers le dessous. Une couche hors du champ est retirée de la mémoire.
             </p>
+            {(
+              [
+                ["Affiner le fond DSS2", sharpened, toggleSharpening],
+                ["Images Webb, Hubble et Euclid", deepImagesVisible, toggleDeepImages],
+              ] as const
+            ).map(([label, checked, toggle]) => (
+              <label key={label} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-cyan-400"
+                  checked={checked}
+                  disabled={!overlayConnection}
+                  onChange={(event) => toggle(event.target.checked)}
+                />
+                {label}
+              </label>
+            ))}
           </CardContent>
         </Card>
 
@@ -665,8 +811,10 @@ export function GlobalMosaicObservatory({
           </CardHeader>
           <CardContent className="space-y-2 text-xs text-muted-foreground">
             <p>
-              Pan-STARRS sert de fond au nord de −30°, DSS2 et DESI au sud. À fort zoom, Euclid et
-              PHAT se superposent uniquement à l'intérieur de leur empreinte réelle.
+              Le fond DSS2 reste le même à tous les zooms. Sa netteté est calculée dans votre
+              navigateur, sans changer ses couleurs. Quand il n'a plus de détail à montrer, une
+              image plus fine apparaît si elle existe. Leur position a été vérifiée sur les étoiles
+              ; les images mal placées sont écartées.
             </p>
             <p>
               Sky Map publie séparément une pyramide Deep N10–N14, calculée uniquement avec les

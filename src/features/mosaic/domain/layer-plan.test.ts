@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { footprintsNeeded, planLayers, type LayerPlanInput, type LayerSlot } from "./layer-plan";
+import {
+  DEEP_FADE,
+  deepSkyNeeded,
+  opacityAt,
+  planLayers,
+  type LayerPlanInput,
+  type LayerSlot,
+} from "./layer-plan";
 import { SkyMoc } from "./moc";
 import { cellsInView, viewCoverage, VIEW_GRID_SIDE, type SkyView } from "./view-cells";
 
@@ -33,10 +40,14 @@ const wholeSky = SkyMoc.fromCells([]).complement();
 function plan(view: SkyView, input: Partial<LayerPlanInput> = {}): LayerSlot[] {
   return planLayers({
     view,
-    coverage: new Map([["desi", wholeSky]]),
+    coverage: new Map(),
+    interiors: new Map(),
     current: new Set(),
     unavailable: new Set(),
-    skyMapVisible: true,
+    skyMapVisible: false,
+    deepImagesVisible: true,
+    // Most cases below are about the other layers.
+    sharpeningVisible: false,
     refinements: new Set(),
     ...input,
   });
@@ -64,63 +75,102 @@ describe("cells in view", () => {
 });
 
 describe("layers on screen", () => {
-  it("keeps the same background at every close zoom level, so stars never move", () => {
-    for (const fov of [30, 10, 3, 1, 0.3, 0.1, 0.02]) {
-      expect(plan(viewAt(95, 10, fov))).toEqual(["pan-starrs", "sky-map"]);
-    }
-    for (const fov of [1, 0.3, 0.1, 0.02]) {
-      expect(plan(viewAt(95, -60, fov))).toEqual(["dss2", "desi", "sky-map"]);
+  it("keeps DSS2 everywhere and at every zoom, so stars never move", () => {
+    for (const fov of [360, 30, 3, 0.3, 0.05, 0.02]) {
+      for (const dec of [60, 0, -60]) expect(plan(viewAt(95, dec, fov))).toEqual(["dss2"]);
     }
   });
 
-  it("uses the all-sky survey for wide views and south of Pan-STARRS", () => {
-    expect(plan(viewAt(180, 0, 360))).toEqual(["dss2", "sky-map"]);
-    expect(plan(viewAt(95, -60, 40))).toEqual(["dss2", "sky-map"]);
-    // One corner beyond −30° is enough: Pan-STARRS would be black there.
-    expect(plan(viewAt(95, -29.5, 2))[0]).toBe("dss2");
+  it("adds a deep image only where it exists and from the zoom where it fades in", () => {
+    const coverage = new Map<LayerSlot, SkyMoc>([["webb", footprintAt(150, 2, 0.02)]]);
+    expect(plan(viewAt(150, 2, 0.05), { coverage })).toEqual(["dss2", "webb"]);
+    expect(plan(viewAt(150, 2, 0.1), { coverage })).toEqual(["dss2", "webb"]);
+    expect(plan(viewAt(150, 2, 0.2), { coverage })).toEqual(["dss2"]);
+    expect(plan(viewAt(150, 2, 5), { coverage })).toEqual(["dss2"]);
+    expect(plan(viewAt(200, 2, 0.05), { coverage })).toEqual(["dss2"]);
   });
 
-  it("does not flicker around a zoom limit", () => {
-    const view = viewAt(95, 10, 50);
-    expect(plan(view)[0]).toBe("dss2");
-    expect(plan(view, { current: new Set(["pan-starrs"]) })[0]).toBe("pan-starrs");
-  });
-
-  it("adds a deep survey only inside its footprint and once it shows more detail", () => {
-    const coverage = new Map([["euclid" as const, footprintAt(269.7, 66)]]);
-    expect(plan(viewAt(269.7, 66, 0.1), { coverage })).toEqual(["pan-starrs", "euclid", "sky-map"]);
-    expect(plan(viewAt(269.7, 66, 1), { coverage })).toEqual(["pan-starrs", "sky-map"]);
-    expect(plan(viewAt(200, 66, 0.1), { coverage })).toEqual(["pan-starrs", "sky-map"]);
-  });
-
-  it("falls back when a survey server is down", () => {
-    expect(plan(viewAt(95, 10, 1), { unavailable: new Set(["pan-starrs"]) })).toEqual([
-      "dss2",
-      "desi",
-      "sky-map",
+  it("skips the images hidden under a deep image without any hole", () => {
+    const coverage = new Map<LayerSlot, SkyMoc>([
+      ["webb", wholeSky],
+      ["hubble", wholeSky],
+      ["euclid-dr1", wholeSky],
     ]);
+    const view = viewAt(150, 2, 0.04);
+    const interiors = new Map([["hubble" as const, wholeSky]]);
+    const sharpeningVisible = true;
+    expect(plan(view, { coverage })).toEqual(["dss2", "euclid-dr1", "hubble", "webb"]);
+    expect(plan(view, { coverage, interiors, sharpeningVisible })).toEqual([
+      "dss2",
+      "hubble",
+      "webb",
+    ]);
+    // While it fades in, what is underneath is still visible.
+    expect(plan(viewAt(150, 2, 0.1), { coverage, interiors, sharpeningVisible })).toEqual([
+      "dss2",
+      "dss2-sharp",
+      "euclid-dr1",
+      "hubble",
+      "webb",
+    ]);
+    expect(plan(view, { coverage, deepImagesVisible: false })).toEqual(["dss2"]);
+    // A hole anywhere on screen lets the image underneath show through.
+    const partial = new Map([["webb" as const, footprintAt(150, 2, 0.01)]]);
+    expect(plan(view, { coverage, interiors: partial })).toHaveLength(4);
   });
 
-  it("shows Sky Map publications by default, and none once hidden", () => {
+  it("adds the sharpened detail from the zoom where DSS2 becomes blurred", () => {
+    const sharpeningVisible = true;
+    expect(plan(viewAt(95, 10, 0.3), { sharpeningVisible })).toEqual(["dss2"]);
+    expect(plan(viewAt(95, 10, 0.15), { sharpeningVisible })).toEqual(["dss2", "dss2-sharp"]);
+    expect(plan(viewAt(95, 10, 0.15))).toEqual(["dss2"]);
+  });
+
+  it("raises the opacity steadily with the zoom", () => {
+    expect(opacityAt("dss2", 100)).toBe(1);
+    expect(opacityAt("sky-map", 100)).toBe(1);
+    expect(opacityAt("webb", DEEP_FADE.from)).toBe(0);
+    expect(opacityAt("webb", DEEP_FADE.to)).toBeCloseTo(1, 10);
+    expect(opacityAt("webb", 2)).toBe(0);
+    expect(opacityAt("webb", 0.01)).toBe(1);
+    // Zoom steps of 10 %: no step adds more than a sixth.
+    let previous = 0;
+    for (let scale = DEEP_FADE.from; scale > DEEP_FADE.to; scale /= 1.1) {
+      const opacity = opacityAt("webb", scale);
+      expect(opacity).toBeGreaterThanOrEqual(previous);
+      expect(opacity - previous).toBeLessThan(1 / 6);
+      previous = opacity;
+    }
+  });
+
+  it("leaves out a survey whose server is down", () => {
+    const coverage = new Map<LayerSlot, SkyMoc>([
+      ["webb", wholeSky],
+      ["hubble", wholeSky],
+    ]);
+    const unavailable = new Set<LayerSlot>(["webb"]);
+    expect(plan(viewAt(95, 10, 0.05), { coverage, unavailable })).toEqual(["dss2", "hubble"]);
+  });
+
+  it("shows Sky Map publications only on request", () => {
     const refinements = new Set<LayerSlot>(["sky-map-standard", "sky-map-deep"]);
     const coverage = new Map<LayerSlot, SkyMoc>([
       ["sky-map-standard", footprintAt(95, 10)],
       ["sky-map-deep", footprintAt(200, 10)],
     ]);
     const view = viewAt(95, 10, 0.5);
-    expect(plan(view, { refinements, coverage })).toEqual([
-      "pan-starrs",
+    expect(plan(view, { refinements, coverage })).toEqual(["dss2"]);
+    expect(plan(view, { refinements, coverage, skyMapVisible: true })).toEqual([
+      "dss2",
       "sky-map",
       "sky-map-standard",
     ]);
-    expect(plan(view, { refinements })).toContain("sky-map-deep");
-    expect(plan(view, { refinements, coverage, skyMapVisible: false })).toEqual(["pan-starrs"]);
+    expect(plan(view, { refinements, skyMapVisible: true })).toContain("sky-map-deep");
   });
 
-  it("downloads footprints only when they can matter", () => {
-    expect(footprintsNeeded(viewAt(180, 0, 360))).toEqual([]);
-    expect(footprintsNeeded(viewAt(95, 10, 5))).toEqual([]);
-    expect(footprintsNeeded(viewAt(95, 10, 0.5))).toEqual(["euclid", "phat"]);
-    expect(footprintsNeeded(viewAt(95, -60, 5))).toEqual(["desi"]);
+  it("downloads coverage only when it can matter", () => {
+    expect(deepSkyNeeded(viewAt(180, 0, 360))).toBe(false);
+    expect(deepSkyNeeded(viewAt(95, 10, 5))).toBe(false);
+    expect(deepSkyNeeded(viewAt(95, 10, 0.5))).toBe(true);
   });
 });

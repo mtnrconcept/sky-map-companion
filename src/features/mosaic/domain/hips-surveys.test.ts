@@ -9,7 +9,7 @@ import {
   mocUrlForSurvey,
   surveyForLayer,
 } from "./hips-surveys";
-import { LAYER_ORDER } from "./layer-plan";
+import { DEEP_SLOTS, LAYER_ORDER } from "./layer-plan";
 
 const DSS2_ID = "CDS/P/DSS2/color";
 
@@ -46,12 +46,20 @@ describe("HiPS survey registry", () => {
     const slots = HIPS_SURVEYS.flatMap((survey) => survey.layerSlot ?? []);
     expect(new Set(slots).size).toBe(slots.length);
     expect([...slots].sort()).toEqual(
-      LAYER_ORDER.filter((slot) => !slot.startsWith("sky-map")).sort(),
+      LAYER_ORDER.filter((slot) => !slot.startsWith("sky-map") && slot !== "dss2-sharp").sort(),
     );
   });
 
   it("keeps the Hubble patchwork for comparison only", () => {
     expect(getHipsSurvey("CDS/P/HST/color").layerSlot).toBeUndefined();
+  });
+
+  it("credits every deep image, as its licence requires", () => {
+    for (const slot of DEEP_SLOTS) {
+      const survey = surveyForLayer(slot);
+      expect(survey?.credit?.text).toBeTruthy();
+      expect(survey?.credit?.url).toMatch(/^https:\/\//);
+    }
   });
 
   it("builds a CDS MocServer URL without trusting raw query fragments", () => {
