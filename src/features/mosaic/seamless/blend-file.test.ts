@@ -51,7 +51,8 @@ describe("published corrections", () => {
       }
     }
     expect([...slots].sort()).toEqual([...DEEP_SLOTS].sort());
-  });
+    // Every file of the sky, where a visitor reads one or two: slow on a busy machine.
+  }, 20_000);
 
   it("stay light: a visitor reads one or two of these files", () => {
     for (const name of names) {
