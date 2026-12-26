@@ -12,7 +12,7 @@ import type { SkyMoc } from "./moc";
  * Surveys used only around some pictures, under them, where DSS2 is burnt out:
  * star clusters and the cores of galaxies would be a white stain.
  */
-export const PATCH_SLOTS = ["patch-north", "patch-south"] as const;
+export const PATCH_SLOTS = ["patch-north", "patch-south", "patch-sloan"] as const;
 export type PatchSlot = (typeof PATCH_SLOTS)[number];
 export const isPatchSlot = (slot: string): slot is PatchSlot =>
   PATCH_SLOTS.some((patch) => patch === slot);
@@ -27,6 +27,7 @@ export const DEEP_SLOTS = [
   "euclid-south",
   "euclid-north",
   "euclid-bulge",
+  "panorama",
   "phat",
   "cosmos-web",
   "space",
@@ -34,9 +35,9 @@ export const DEEP_SLOTS = [
 export type DeepSlot = (typeof DEEP_SLOTS)[number];
 
 /** Made of pictures placed one by one, which no survey publishes together. */
-export type PictureSlot = Extract<DeepSlot, "ground" | "space">;
+export type PictureSlot = Extract<DeepSlot, "ground" | "panorama" | "space">;
 export const isPictureSlot = (slot: string): slot is PictureSlot =>
-  slot === "ground" || slot === "space";
+  slot === "ground" || slot === "panorama" || slot === "space";
 
 /**
  * "deep" is all the deep images already laid over each other. One layer each

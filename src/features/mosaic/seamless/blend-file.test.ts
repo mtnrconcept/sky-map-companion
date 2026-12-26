@@ -26,7 +26,7 @@ describe("published corrections", () => {
       }
       expect(halos, name).toHaveLength(0);
       expect(blends.length, name).toBeGreaterThan(0);
-      for (const { slot, alpha, box, grid, picture } of blends) {
+      for (const { slot, frame, alpha, box, grid, picture } of blends) {
         slots.add(slot);
         expect(picture === null).toBe(name.startsWith("surveys-"));
         expect(alpha.values).toHaveLength(alpha.columns * alpha.rows);
@@ -40,9 +40,14 @@ describe("published corrections", () => {
         expect([3, 6, 10, 15, 21, 28, 36]).toContain(picture.across.length);
         expect(picture.down).toHaveLength(picture.across.length);
         // The middle of the frame, a published position that can be an arcminute
-        // off, is inside the picture.
-        expect(Math.abs(picture.across[0]! - 0.5), picture.id).toBeLessThan(0.3);
-        expect(Math.abs(picture.down[0]! - 0.5), picture.id).toBeLessThan(0.3);
+        // off, is inside the picture. A part of a panorama is a square that only
+        // has to reach it.
+        const half = (frame.half * 180 * 3600) / Math.PI;
+        const reach = picture.size.map((side) =>
+          slot === "panorama" ? 0.5 + half / (side * picture.scale) : 0.3,
+        );
+        expect(Math.abs(picture.across[0]! - 0.5), picture.id).toBeLessThan(reach[0]!);
+        expect(Math.abs(picture.down[0]! - 0.5), picture.id).toBeLessThan(reach[1]!);
       }
     }
     expect([...slots].sort()).toEqual([...DEEP_SLOTS].sort());

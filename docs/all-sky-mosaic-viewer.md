@@ -52,7 +52,8 @@ Elles sont entièrement visibles sous 0,2″ par pixel d'écran, quand le fond n
 | `ground`                           | photos des grands télescopes au sol (ESO, NOIRLab)                      | photos originales, une par une |
 | `euclid-q1`, `-dr1`                | champs profonds d'Euclid                                                | tuiles HiPS du CDS et de l'ESA |
 | `euclid-south`, `-north`, `-bulge` | panorama austral, groupe de M81, bulbe de la Voie lactée (Euclid)       | tuiles HiPS de l'ESA           |
-| `phat`                             | galaxie d'Andromède (Hubble)                                            | tuiles HiPS du CDS             |
+| `panorama`                         | galaxie d'Andromède entière (mosaïque Hubble de 2025)                   | photo originale                |
+| `phat`                             | moitié nord d'Andromède, plus fine, sous 0,2″ par pixel (Hubble)        | tuiles HiPS du CDS             |
 | `cosmos-web`                       | champ COSMOS (Webb)                                                     | tuiles HiPS du CDS             |
 | `space`                            | photos de Hubble et Webb, et celles du sol aussi fines (étoiles ≤ 0,4″) | photos originales, une par une |
 
@@ -118,7 +119,19 @@ python scripts/deep-sky/seamless_catalog.py --cache-dir /tmp/deep --catalog src/
 
 Cette commande met aussi à jour dans `deep-sky.json` les zones couvertes par les photos et les zones entièrement opaques.
 
+#### La mosaïque d'Andromède
+
+`heic2501a` mesure 42 208 pixels de large et couvre toute la galaxie. Trop vaste pour une seule petite grille, elle est corrigée d'un bloc, puis découpée en morceaux de 0,4° qui se recouvrent avec les mêmes valeurs : aucune jonction entre eux (`panorama`, `cut`). Le crédit n'est affiché qu'une fois.
+
+- Les fentes noires entre ses champs et son contour en escalier sont laissés au fond (`blank_areas`).
+- Près du cœur, le fond DSS2 est blanc pur : deux pièces du relevé SDSS DR9 (`patch-sloan`) le remplacent le long du contour (`panorama_patches`).
+- PHAT est plus fin au nord, mais presque gris. Il prend les couleurs de la mosaïque, avec un contraste multiplié par 2,2 (`BOLDNESS`, à garder identique dans `blend.ts`), et n'apparaît qu'entre 0,2″ et 0,06″ par pixel (`COMES_LATE`). Il est écarté là où il est grillé ou presque noir.
+
+#### Composition dans le navigateur
+
 Dans le navigateur, le dossier `seamless/` compose chaque tuile du ciel en arrière-plan : `seamless-sky.ts` répond aux adresses `/api/mosaic/deep/…`, `photo.ts` choisit les morceaux utiles des photos, juste assez fins pour l'écran, et les met en place, `blend.ts` applique couleurs et opacité. Un relevé moins fin que la photo posée dessus est agrandi. Une tuile plus fine que toutes ses images n'est pas calculée : Aladin garde la précédente. Une photo retirée par son agence laisse voir le fond, et une image dont le serveur ne répond pas sera redemandée. Un navigateur incapable de ces calculs montre les relevés tels que publiés, l'un sur l'autre.
+
+Aladin décode les tuiles en appliquant leur transparence, puis l'applique une seconde fois à l'écran : tout ce qui est à demi transparent serait trop sombre, avec un liseré gris sur les fonds clairs. `lib/local-survey.ts` fait donc décoder sans transparence les tuiles calculées dans la page.
 
 Le serveur de NOIRLab n'autorise pas les autres sites à lire ses photos : la route `/api/mosaic/photo/noirlab/…` les relaie, sans rien accepter d'autre que ces tuiles, et le CDN les garde.
 

@@ -52,8 +52,11 @@ export function creditsInView(view: SkyView, blends: readonly Blend[]): PictureC
   for (const blend of blends) {
     if (!blend.picture) continue;
     const share = directions.filter((direction) => alphaAt(blend, direction) > 0.3).length;
+    if (share === 0) continue;
     const credit = creditOf(blend.picture);
-    if (share > 0) shares.set(credit.key, { credit, share });
+    // A very wide mosaic is cut into several parts, credited once.
+    const others = shares.get(credit.key)?.share ?? 0;
+    shares.set(credit.key, { credit, share: others + share });
   }
   return [...shares.values()]
     .sort((a, b) => b.share - a.share)

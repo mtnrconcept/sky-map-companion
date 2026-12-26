@@ -8,6 +8,26 @@ const CONTRAST_FLOOR = 60;
 const LOWEST_GAIN = 0.55;
 const HIGHEST_GAIN = 1.6;
 const FAINTEST = 0.002;
+/**
+ * More contrast for the faint stars of PHAT, almost grey in its own tiles.
+ * The same as BOLDNESS in scripts/deep-sky/seamless_catalog.py.
+ */
+const BOLDNESS: ReadonlyMap<string, number> = new Map([["phat", 2.2]]);
+/**
+ * Pixels, in arcseconds, between which a survey comes over the one it sharpens.
+ * From further away, the mosaic of Andromeda under PHAT is more beautiful.
+ */
+const COMES_LATE: ReadonlyMap<string, { from: number; to: number }> = new Map([
+  ["phat", { from: 0.2, to: 0.06 }],
+]);
+
+/** Opacity of a collection in the tiles of this pixel size. */
+export function strengthAt(slot: string, pixelArcsec: number): number {
+  const range = COMES_LATE.get(slot);
+  if (!range) return 1;
+  const progress = Math.log(range.from / pixelArcsec) / Math.log(range.from / range.to);
+  return Math.min(1, Math.max(0, progress));
+}
 
 /** Bilinear value of one plane of a grid, at a position from 0 to 1. */
 function readGrid({ columns, rows, values }: Grid, x: number, y: number): number {
@@ -39,7 +59,13 @@ export interface Place {
 }
 
 /** Null where nothing shows. */
-export function alphaOver({ frame, alpha }: Halo, mesh: TileMesh, size: number): Place | null {
+export function alphaOver(
+  { frame, alpha }: Halo,
+  mesh: TileMesh,
+  size: number,
+  strength = 1,
+): Place | null {
+  if (strength === 0) return null;
   const nodes = meshInFrame(mesh, frame);
   if (!nodes) return null;
   const x = spread(nodes.x, size);
@@ -48,7 +74,7 @@ export function alphaOver({ frame, alpha }: Halo, mesh: TileMesh, size: number):
   let visible = false;
   for (let i = 0; i < result.length; i += 1) {
     if (Math.abs(x[i]!) > 1 || Math.abs(y[i]!) > 1) continue;
-    const value = readGrid(alpha, (x[i]! + 1) / 2, (y[i]! + 1) / 2);
+    const value = strength * readGrid(alpha, (x[i]! + 1) / 2, (y[i]! + 1) / 2);
     if (value < FAINTEST) continue;
     result[i] = value;
     visible = true;
@@ -78,6 +104,7 @@ export function layOver(canvas: Canvas, pixels: Pixels, blend: Blend, place: Pla
   const [left, bottom, right, top] = blend.box;
   const { columns, rows, values } = blend.grid;
   const plane = columns * rows;
+  const boldness = BOLDNESS.get(blend.slot) ?? 1;
   for (let i = 0; i < alpha.length; i += 1) {
     const share = alpha[i]!;
     if (share === 0) continue;
@@ -110,7 +137,7 @@ export function layOver(canvas: Canvas, pixels: Pixels, blend: Blend, place: Pla
         HIGHEST_GAIN,
         Math.max(LOWEST_GAIN, (Math.max(0, after) + CONTRAST_FLOOR) / (level + CONTRAST_FLOOR)),
       );
-      const shown = empty ? after : after + gain * (pixels[4 * i + channel]! - level);
+      const shown = empty ? after : after + boldness * gain * (pixels[4 * i + channel]! - level);
       const cell = 3 * i + channel;
       light[cell] = light[cell]! * (1 - share) + Math.min(255, Math.max(0, shown)) * share;
     }

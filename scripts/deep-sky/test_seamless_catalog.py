@@ -349,3 +349,130 @@ def test_a_patch_is_not_laid_on_the_smooth_glow_of_a_nebula() -> None:
     assert not seamless.melts(glow, darker, alpha, 1.5)
     assert seamless.melts(stars, darker, alpha, 1.5)
     assert seamless.melts(glow, glow - 20, alpha, 1.5)
+
+
+def test_the_outline_and_the_slits_of_a_mosaic_are_left_out() -> None:
+    generator = np.random.default_rng(3)
+    # One arcsecond per pixel: a sky full of stars, black below, and a slit from there.
+    light = 60 + generator.normal(0, 12, (300, 300))
+    light[220:] = generator.uniform(0, 5, (80, 300))
+    slit = np.zeros(light.shape, dtype=bool)
+    slit[150:220, 100:103] = True
+    light[slit] = generator.uniform(4, 18, slit.sum())
+    # A dark cloud, wider than a slit, and one far from the outline are real.
+    light[40:60, 200:240] = 22
+    blank = seamless.blank_areas(np.clip(light, 0, 255).astype(np.float32), 1.0)
+    assert blank[225:].all()
+    assert blank[160:215, 100:103].mean() > 0.95
+    assert not blank[:120].any()
+    # Nothing else, not even along the sides of the picture.
+    assert blank[:215].sum() < 3 * slit.sum()
+
+
+def test_a_picture_without_outline_has_no_slit() -> None:
+    light = np.full((120, 120), 70.0, dtype=np.float32)
+    light[50:53] = 5
+    assert not seamless.blank_areas(light, 1.0).any()
+
+
+def test_a_part_of_a_panorama_finds_the_same_pixels() -> None:
+    whole = seamless.Frame(10.7, 41.3, 1.2)
+    generator = np.random.default_rng(4)
+    # Straight, then with the distortions of a wide mosaic.
+    bends = generator.normal(0, 2e-3, (2, 7))
+    panorama = {
+        "across": [0.5, -0.4, 0.3, *bends[0]],
+        "down": [0.5, 0.8, 1.1, *bends[1]],
+    }
+    part = seamless.Frame(11.4, 41.9, seamless.PART_HALF_DEG)
+    x, y = part.grid(30)
+    lon, lat = part.sky(x, y)
+
+    def place(frame, axes) -> np.ndarray:
+        placement = seamless.Placement(
+            frame.ra, frame.dec, frame.half, axes["across"], axes["down"], 0, 0.0, 0.0, ""
+        )
+        return seamless.picture_place(placement, lon, lat)
+
+    smaller = seamless.placed_in(panorama, whole, part)
+    # A hundredth of a pixel of a mosaic 42 000 pixels wide.
+    assert np.abs(place(part, smaller) - place(whole, panorama)).max() < 2.5e-7
+
+
+MOSAIC = picture("heic2501a", half=0.55)
+
+
+class Panorama(seamless.Workshop):
+    """A mosaic 0.9 degree wide and half as high, with a glow and a missing field."""
+
+    def panorama_pixels(self, item, frame, lon, lat) -> np.ndarray:
+        x, y = seamless.Frame(*CENTRE, 1.0).project(lon, lat)
+        light = 80 + 60 * np.exp(-np.hypot(x - 0.1, y) / 0.15)
+        seen = (np.abs(x) < 0.45) & (np.abs(y) < 0.22) & ~((x < -0.3) & (y > 0.1))
+        return np.dstack([light, light, light, 255.0 * seen])
+
+
+def test_the_parts_of_a_panorama_show_no_seam() -> None:
+    workshop = Panorama(FakeSky({}), SURVEYS)
+    assert seamless.slot_of(MOSAIC) == "panorama"
+    parts = workshop.panorama("panorama", MOSAIC, [])
+    assert len(parts) > 3
+    assert all(part.picture["id"] == "heic2501a" for part in parts)
+    axis = np.linspace(-0.5, 0.5, 801)
+    frame = seamless.Frame(*CENTRE, 1.0)
+    lon, lat = frame.sky(axis[None], np.full((1, 801), 0.03))
+    pixels = workshop.panorama_pixels({}, frame, lon, lat)
+    seen = np.full((1, 801, 3), 60.0)
+    opacity = np.zeros((1, 801))
+    for part in seamless.decode(seamless.encode(parts)):
+        drawn = seamless.apply(part, lon, lat, pixels)
+        share = drawn[..., 3:]
+        seen = seen * (1 - share) + drawn[..., :3] * share
+        opacity = opacity + (1 - opacity) * share[..., 0]
+    assert np.abs(np.diff(seen[0, :, 0])).max() < 3
+    # Whole in the middle, where several parts meet, and gone at the border.
+    assert opacity[0, np.abs(axis) < 0.3].min() > 0.98
+    assert opacity[0, np.abs(axis) > 0.46].max() < 0.01
+    # The missing field stays transparent.
+    hole = frame.sky(np.array([[-0.38]]), np.array([[0.16]]))
+    assert max(seamless.apply(part, *hole, pixels[:, :1])[0, 0, 3] for part in parts) < 0.01
+
+
+def test_the_boldness_of_a_survey_keeps_its_level() -> None:
+    size = 40
+    flat = np.full((size, size, 3), 100.0)
+    everywhere = np.ones((size, size), dtype=bool)
+    frame = seamless.Frame(*CENTRE, HALF)
+    lon, lat = frame.sky(np.array([[0.0]]), np.array([[0.0]]))
+
+    def shown(slot: str, light: float) -> float:
+        entry = seamless.Workshop(FakeSky({}), SURVEYS).entry(
+            slot, frame, everywhere, np.ones((size, size)), flat * 0, flat, size, 1.0
+        )
+        return seamless.apply(entry, lon, lat, np.array([[[light] * 3 + [255.0]]]))[0, 0, 0]
+
+    assert shown("phat", 100) == pytest.approx(100, abs=0.5)
+    assert shown("space", 110) == pytest.approx(110, abs=0.5)
+    assert shown("phat", 110) == pytest.approx(122, abs=0.5)
+
+
+def test_what_stays_white_around_a_panorama_is_replaced(monkeypatch) -> None:
+    workshop = Panorama(FakeSky({}), SURVEYS)
+
+    def sample(fetch, root, extension, order, lon, lat) -> np.ndarray:
+        x, y = seamless.Frame(*CENTRE, 1.0).project(lon, lat)
+        # Burnt across the upper border of the mosaic, and far away from it.
+        near = np.clip((0.06 - np.hypot(x, y - 0.22)) / 0.02, 0, 1)
+        far = np.clip((0.06 - np.hypot(x, y - 0.42)) / 0.02, 0, 1)
+        glow = np.maximum(near, far)
+        light = 60 + (195 if "/DSS/" in root else 90) * glow
+        return np.dstack([light, light, light, np.full(light.shape, 255.0)])
+
+    monkeypatch.setattr(seamless, "sample", sample)
+    patches = workshop.panorama_patches(MOSAIC)
+    assert [patch.slot for patch in patches] == ["patch-sloan"]
+    assert patches[0].picture is None
+    x, y = seamless.Frame(*CENTRE, 1.0).project(
+        np.array([patches[0].frame.ra]), np.array([patches[0].frame.dec])
+    )
+    assert abs(x[0]) < 0.03 and 0.2 < y[0] < 0.28

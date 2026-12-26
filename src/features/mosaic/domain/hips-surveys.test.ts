@@ -63,6 +63,7 @@ describe("HiPS survey registry", () => {
   it("reads the surveys laid under the pictures in the format they are published in", () => {
     expect(surveyForLayer("patch-north")?.extension).toBe("jpg");
     expect(surveyForLayer("patch-south")?.extension).toBeUndefined();
+    expect(surveyForLayer("patch-sloan")?.extension).toBe("jpg");
   });
 
   it("credits every deep survey, as its licence requires", () => {

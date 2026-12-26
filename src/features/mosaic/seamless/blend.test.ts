@@ -4,6 +4,7 @@ import {
   alphaOver,
   emptyCanvas,
   layOver,
+  strengthAt,
   toPixels,
   visibleOnly,
   widenGaps,
@@ -92,6 +93,28 @@ describe("superposed pictures", () => {
     const [red, , , alpha] = draw([blendOf(0, 80, 0.5), uniform(80)]);
     expect(red).toBe(80);
     expect(alpha).toBeCloseTo(127.5, -0.5);
+  });
+
+  it("gives PHAT more contrast without changing its level", () => {
+    const pixels = uniform(100);
+    pixels[0] = 110;
+    const contrast = (slot: Blend["slot"]) => {
+      const [star, , , , sky] = draw([{ ...blendOf(0, 100), slot }, pixels]);
+      expect(sky).toBe(100);
+      return star! - sky!;
+    };
+    expect(contrast("space")).toBe(10);
+    expect(contrast("phat")).toBe(22);
+  });
+
+  it("only lays PHAT over the mosaic of Andromeda from close up", () => {
+    expect(strengthAt("phat", 0.4)).toBe(0);
+    expect(strengthAt("phat", 0.1)).toBeGreaterThan(0.3);
+    expect(strengthAt("phat", 0.1)).toBeLessThan(0.8);
+    expect(strengthAt("phat", 0.05)).toBe(1);
+    expect(strengthAt("panorama", 0.4)).toBe(1);
+    expect(alphaOver(blendOf(0, 100), mesh, SIZE, 0)).toBeNull();
+    expect(alphaOver(blendOf(0, 100), mesh, SIZE, 0.5)!.alpha[0]).toBeCloseTo(0.5, 5);
   });
 
   it("fills a narrow gap with the level of its surroundings", () => {

@@ -65,6 +65,20 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     },
   },
   {
+    id: "CDS/P/SDSS9/color",
+    serviceUrl: "https://alasky.cds.unistra.fr/SDSS/DR9/color",
+    label: "SDSS DR9",
+    provider: "CDS / SDSS",
+    waveband: "Optique",
+    maxOrder: 10,
+    extension: "jpg",
+    coverage: "wide",
+    referenceRole: "wide",
+    layerSlot: "patch-sloan",
+    description: "Remplace le fond DSS2 près du cœur d'Andromède, où il est surexposé.",
+    credit: { text: "Sloan Digital Sky Survey", url: "https://www.sdss.org/" },
+  },
+  {
     id: "CDS/P/DESI-Legacy-Surveys/DR10/color",
     serviceUrl:
       "https://alasky.cds.unistra.fr/DESI-legacy-surveys/DR10/CDS_P_DESI-Legacy-Surveys_DR10_color",

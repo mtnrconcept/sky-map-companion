@@ -92,6 +92,7 @@ interface PublishedSkyLayer {
 }
 
 const PICTURE_LAYERS: Record<PictureSlot, { label: string; provider: string; maxOrder: number }> = {
+  panorama: { label: "Mosaïque Hubble d'Andromède", provider: "NASA, ESA, STScI", maxOrder: 12 },
   space: { label: "Photos Hubble et Webb", provider: "ESA, NASA, CSA et STScI", maxOrder: 14 },
   ground: { label: "Photos des grands télescopes", provider: "ESO et NOIRLab", maxOrder: 12 },
 };

@@ -61,4 +61,17 @@ describe("credits of the pictures on screen", () => {
     ]);
     expect(creditsInView(view(10, 0.05), blends)).toEqual([]);
   });
+
+  it("credits a mosaic cut into parts once, for all that it shows", () => {
+    const mosaic = picture("esahubble", "mosaic");
+    const blends = [
+      blend(picture("eso", "middle"), 150, 0.02),
+      blend(mosaic, 149.98, 0.018),
+      blend(mosaic, 150.02, 0.018),
+    ];
+    expect(creditsInView(view(150, 0.08), blends).map(({ key }) => key)).toEqual([
+      "esahubble/mosaic",
+      "eso/middle",
+    ]);
+  });
 });
