@@ -40,9 +40,17 @@ Si le service HiPS ne répond pas, des recherches par champ prennent le relais :
 
 | Catalogue | Service de secours                            | Limite                      |
 | --------- | --------------------------------------------- | --------------------------- |
-| Gaia DR3  | Heidelberg, via `/api/mosaic/stars`           | 650 repères, vue jusqu’à 8° |
+| Gaia DR3  | Trois serveurs, via `/api/mosaic/stars`       | 650 repères, vue jusqu’à 8° |
 | SIMBAD    | Miroir Harvard, via `/api/mosaic/catalog`     | 400 repères, vue jusqu’à 8° |
 | 2MASS     | NASA/IPAC IRSA TAP, via `/api/mosaic/catalog` | 400 repères, vue jusqu’à 8° |
+
+Pour Gaia, trois copies du même catalogue se relaient : Heidelberg, puis MAST si la
+première n’a pas répondu en 1,5 seconde, puis l’Agence spatiale européenne, souvent
+saturée. Un serveur en panne passe en dernier pendant cinq minutes. MAST trie mal les
+grandes zones : on lui demande les étoiles les plus brillantes de neuf cônes de 0,35°
+au plus. Au-delà de 3° de champ, seules les étoiles plus brillantes que la magnitude 10
+sont donc repérées, et les vues larges du centre de la Voie lactée peuvent rester
+incomplètes.
 
 Le mode de secours est indiqué dans le panneau. Le zoom reste utilisable sous
 0,02° : seul le champ envoyé au service est borné à 0,02°, sans modifier les
