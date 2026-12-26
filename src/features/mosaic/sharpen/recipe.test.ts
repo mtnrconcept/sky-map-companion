@@ -33,6 +33,9 @@ const star = (x: number, y: number, column: number, row: number, width: number, 
 // Reproducible grain, as real images have.
 const grain = (x: number, y: number) => ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) * 4;
 
+// Whole images are computed, several times slower when coverage is measured.
+const IMAGE_TESTS = { timeout: 30_000 };
+
 // Comparing whole images with toEqual takes several seconds.
 function largestDifference(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
   let largest = 0;
@@ -83,7 +86,7 @@ describe("image filters", () => {
   });
 });
 
-describe("alignment", () => {
+describe("alignment", IMAGE_TESTS, () => {
   // Scattered stars, brighter and dimmer.
   const field = Array.from({ length: 60 }, (_, i) => ({
     x: 20 + ((i * 197) % 470),
@@ -118,7 +121,7 @@ describe("alignment", () => {
   });
 });
 
-describe("sharpened DSS2", () => {
+describe("sharpened DSS2", IMAGE_TESTS, () => {
   const nebula: Colour = [150, 100, 55];
   // One star, blurred in DSS2 and fine in Pan-STARRS, in the first tile.
   const position = { x: 100, y: 60 };

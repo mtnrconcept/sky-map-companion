@@ -8,3 +8,5 @@ bun.lock
 routeTree.gen.ts
 # Written by scripts/deep-sky.
 src/features/mosaic/data/deep-sky.json
+# Exported from the local database.
+scripts/local/cells/index.json
