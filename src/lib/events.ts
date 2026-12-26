@@ -1,7 +1,8 @@
 import {
+  bisect,
   moonPosition,
-  moonPhaseName,
   planetPosition,
+  startOfDay,
   sunPosition,
   PLANET_NAMES,
   DEG,
@@ -111,180 +112,227 @@ const SHOWERS: { name: string; month: number; day: number; zhr: number; detail: 
   },
 ];
 
-const SEASONS: Record<number, string> = {
-  0: "Équinoxe de printemps",
-  90: "Solstice d'été",
-  180: "Équinoxe d'automne",
-  270: "Solstice d'hiver",
-};
+const PHASES = [
+  {
+    phase: 0,
+    title: "Nouvelle lune",
+    detail: "Ciel le plus sombre du mois : idéal pour le ciel profond.",
+    rank: 1,
+  },
+  {
+    phase: 0.25,
+    title: "Premier quartier",
+    detail:
+      "Lune visible en soirée, couchée vers minuit : les cratères sont en plein relief le long du terminateur.",
+    rank: 3,
+  },
+  {
+    phase: 0.5,
+    title: "Pleine lune",
+    detail:
+      "Lune très lumineuse toute la nuit : choisissez les planètes et les étoiles doubles plutôt que le ciel profond.",
+    rank: 1,
+  },
+  {
+    phase: 0.75,
+    title: "Dernier quartier",
+    detail: "La Lune ne se lève que vers minuit : la première moitié de la nuit reste sombre.",
+    rank: 3,
+  },
+] as const;
 
-/** Événements astronomiques à venir sur `days` jours. */
-export function upcomingEvents(from: Date, days = 120): SkyEvent[] {
+const SEASONS = [
+  {
+    longitude: 0,
+    title: "Équinoxe de printemps",
+    detail: "Le jour et la nuit ont la même durée ; les nuits raccourcissent.",
+  },
+  {
+    longitude: 90,
+    title: "Solstice d'été",
+    detail: "Nuit la plus courte de l'année dans l'hémisphère nord.",
+  },
+  {
+    longitude: 180,
+    title: "Équinoxe d'automne",
+    detail: "Le jour et la nuit ont la même durée ; les nuits rallongent.",
+  },
+  {
+    longitude: 270,
+    title: "Solstice d'hiver",
+    detail: "Nuit la plus longue de l'année dans l'hémisphère nord.",
+  },
+] as const;
+
+const OUTER_PLANETS = ["mars", "jupiter", "saturne", "uranus", "neptune"] as const;
+const INNER_PLANETS = ["mercure", "venus"] as const;
+
+const HOUR = 3_600_000;
+const STEP = 6 * HOUR;
+/** Plus près du Soleil, chercher l'astre serait inutile et dangereux pour les yeux. */
+const MIN_SUN_DISTANCE = 12;
+
+/** Écart signé à un angle cible, entre −180 et 180. */
+const offsetFrom = (angle: number, target: number) =>
+  ((((angle - target + 180) % 360) + 360) % 360) - 180;
+
+/** Événements astronomiques à venir sur `days` jours, dans l'ordre. */
+export function upcomingEvents(from: Date, days = 120, timeZone?: string): SkyEvent[] {
   const events: SkyEvent[] = [];
-  const stepH = 6;
-  const steps = (days * 24) / stepH;
-  let prev = snapshot(from);
+  const start = from.getTime();
+  const end = start + days * 86_400_000;
+  const push = (id: string, event: Omit<SkyEvent, "id">) => {
+    const ms = event.date.getTime();
+    if (ms >= start && ms <= end)
+      events.push({ ...event, id: `${id}-${event.date.toISOString().slice(0, 10)}` });
+  };
+  /** Instant où l'écart à la cible passe par zéro dans l'intervalle, s'il y passe. */
+  const crossing = (lo: number, hi: number, offset: (ms: number) => number): Date | null => {
+    const before = offset(lo);
+    const after = offset(hi);
+    return before < 0 && after >= 0 && after - before < 90 ? bisect(lo, hi, offset) : null;
+  };
 
-  for (let i = 1; i <= steps; i++) {
-    const t = new Date(from.getTime() + i * stepH * 3600_000);
-    const cur = snapshot(t);
+  const sunLon = (ms: number) => sunPosition(new Date(ms)).lon;
+  const phaseAngle = (ms: number) => moonPosition(new Date(ms)).phase * 360;
+  const planetLon = (planet: PlanetName, ms: number) => planetPosition(planet, new Date(ms)).lon;
 
-    // Phases lunaires
-    for (const [target, label] of [
-      [0, "Nouvelle lune"],
-      [0.25, "Premier quartier"],
-      [0.5, "Pleine lune"],
-      [0.75, "Dernier quartier"],
-    ] as const) {
-      if (crossed(prev.moonPhase, cur.moonPhase, target)) {
-        events.push({
-          id: `moon-${label}-${t.toISOString().slice(0, 10)}`,
-          date: t,
-          kind: "lune",
-          title: label,
-          detail:
-            target === 0
-              ? "Ciel le plus sombre du mois : idéal pour le ciel profond."
-              : target === 0.5
-                ? "Lune très lumineuse toute la nuit : privilégiez les cratères et les planètes."
-                : `${moonPhaseName(cur.moonPhase)} — première ou seconde partie de nuit dégagée.`,
-          rank: target === 0 || target === 0.5 ? 1 : 3,
-        });
-      }
+  let previous = snapshot(start - STEP);
+  let current = snapshot(start);
+  for (let ms = start; ms <= end; ms += STEP) {
+    const next = snapshot(ms + STEP);
+
+    for (const { phase, title, detail, rank } of PHASES) {
+      const date = crossing(ms, ms + STEP, (t) => offsetFrom(phaseAngle(t), phase * 360));
+      if (date) push(`moon-${title}`, { date, kind: "lune", title, detail, rank });
     }
 
-    // Saisons
-    for (const key of [0, 90, 180, 270]) {
-      if (crossed(prev.sunLon / 360, cur.sunLon / 360, key / 360)) {
-        events.push({
-          id: `season-${key}-${t.toISOString().slice(0, 10)}`,
-          date: t,
-          kind: "saison",
-          title: SEASONS[key]!,
-          detail: "Repère saisonnier : la durée des nuits bascule.",
-          rank: 3,
-        });
-      }
+    for (const { longitude, title, detail } of SEASONS) {
+      const date = crossing(ms, ms + STEP, (t) => offsetFrom(sunLon(t), longitude));
+      if (date) push(`season-${longitude}`, { date, kind: "saison", title, detail, rank: 3 });
     }
 
-    // Oppositions et conjonctions planétaires
-    for (const p of PLANET_NAMES) {
-      const el0 = prev.elong[p]!;
-      const el1 = cur.elong[p]!;
-      if (
-        el0 < 178 &&
-        el1 >= 178 &&
-        ["mars", "jupiter", "saturne", "uranus", "neptune"].includes(p)
-      ) {
-        events.push({
-          id: `opp-${p}-${t.toISOString().slice(0, 10)}`,
-          date: t,
-          kind: "planete",
-          title: `Opposition de ${PLANET_LABELS[p]}`,
-          detail: `${PLANET_LABELS[p]} est au plus près de la Terre et visible toute la nuit : la meilleure période de l'année pour l'observer.`,
-          rank: 1,
-        });
-      }
+    // Vue de la Terre, la planète passe à l'opposé du Soleil : l'écart de
+    // longitude décroît jusqu'à 180° puis en dessous.
+    for (const planet of OUTER_PLANETS) {
+      const date = crossing(
+        ms,
+        ms + STEP,
+        (t) => -offsetFrom(planetLon(planet, t) - sunLon(t), 180),
+      );
+      if (!date) continue;
+      push(`opp-${planet}`, {
+        date,
+        kind: "planete",
+        title: `Opposition ${planet === "uranus" ? "d'" : "de "}${PLANET_LABELS[planet]}`,
+        detail: `${PLANET_LABELS[planet]} est au plus près de la Terre et visible toute la nuit : la meilleure période pour l'observer.`,
+        rank: 1,
+      });
     }
 
-    // Rapprochements (planètes entre elles et avec la Lune)
-    const bodies: { key: string; label: string; eq: { ra: number; dec: number } }[] = [
-      { key: "lune", label: "la Lune", eq: cur.moon },
-      ...PLANET_NAMES.map((p) => ({
-        key: p,
-        label: PLANET_LABELS[p],
-        eq: cur.planets[p]!,
-      })),
-    ];
-    for (let a = 0; a < bodies.length; a++) {
-      for (let b = a + 1; b < bodies.length; b++) {
-        const A = bodies[a]!;
-        const B = bodies[b]!;
-        const sep = separation(A.eq, B.eq);
-        const prevSep = separation(
-          A.key === "lune" ? prev.moon : prev.planets[A.key as PlanetName]!,
-          B.key === "lune" ? prev.moon : prev.planets[B.key as PlanetName]!,
+    for (const planet of INNER_PLANETS) {
+      const elongation = (snap: Snap) => separation(snap.sun, snap[planet]);
+      if (elongation(current) < elongation(previous) || elongation(current) < elongation(next)) {
+        continue;
+      }
+      const date = extremum(ms - STEP, ms + STEP, (t) => {
+        const snap = snapshot(t);
+        return -separation(snap.sun, snap[planet]);
+      });
+      const angle = separation(snapshot(date.getTime()).sun, snapshot(date.getTime())[planet]);
+      if (angle < MIN_SUN_DISTANCE) continue;
+      const evening = offsetFrom(planetLon(planet, date.getTime()) - sunLon(date.getTime()), 0) > 0;
+      push(`elong-${planet}`, {
+        date,
+        kind: "planete",
+        title: `${PLANET_LABELS[planet]} au plus loin du Soleil`,
+        detail: `Élongation maximale de ${angle.toFixed(0)}° : à chercher ${
+          evening ? "à l'ouest après le coucher" : "à l'est avant le lever"
+        } du Soleil, une fois celui-ci sous l'horizon.`,
+        rank: 2,
+      });
+    }
+
+    for (const [i, a] of BODIES.entries()) {
+      for (const b of BODIES.slice(i + 1)) {
+        const gap = (snap: Snap) => separation(snap[a], snap[b]);
+        const now = gap(current);
+        if (now > 6 || now > gap(previous) || now >= gap(next)) continue;
+        const date = extremum(ms - STEP, ms + STEP, (t) => gap(snapshot(t)));
+        const closest = snapshot(date.getTime());
+        const angle = gap(closest);
+        const sunDistance = Math.min(
+          separation(closest.sun, closest[a]),
+          separation(closest.sun, closest[b]),
         );
-        if (sep < 3 && sep < prevSep) {
-          const next = new Date(t.getTime() + stepH * 3600_000);
-          const nextSnap = snapshot(next);
-          const nextSep = separation(
-            A.key === "lune" ? nextSnap.moon : nextSnap.planets[A.key as PlanetName]!,
-            B.key === "lune" ? nextSnap.moon : nextSnap.planets[B.key as PlanetName]!,
-          );
-          if (nextSep > sep) {
-            events.push({
-              id: `conj-${A.key}-${B.key}-${t.toISOString().slice(0, 10)}`,
-              date: t,
-              kind: "conjonction",
-              title: `Rapprochement ${A.label} – ${B.label}`,
-              detail: `Séparation minimale d'environ ${sep.toFixed(1)}° : les deux astres tiennent dans le même champ de jumelles.`,
-              rank: sep < 1 ? 1 : 2,
-            });
-          }
-        }
+        if (angle > 3 || sunDistance < MIN_SUN_DISTANCE) continue;
+        push(`conj-${a}-${b}`, {
+          date,
+          kind: "conjonction",
+          title: `Rapprochement ${BODY_LABELS[a]} – ${BODY_LABELS[b]}`,
+          detail: `Séparation minimale d'environ ${angle.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}° : les deux astres tiennent dans le même champ de jumelles.${
+            sunDistance < 30
+              ? " Le Soleil est proche : attendez qu'il soit sous l'horizon avant de sortir un instrument."
+              : ""
+          }`,
+          rank: angle < 1 ? 1 : 2,
+        });
       }
     }
 
-    prev = cur;
+    previous = current;
+    current = next;
   }
 
-  // Pluies d'étoiles filantes
-  const year = from.getFullYear();
+  const year = from.getUTCFullYear();
   for (const y of [year, year + 1]) {
     for (const s of SHOWERS) {
-      const d = new Date(y, s.month - 1, s.day, 2, 0, 0);
-      if (d > from && d.getTime() - from.getTime() < days * 86400_000) {
-        events.push({
-          id: `shower-${s.name}-${y}`,
-          date: d,
-          kind: "meteores",
-          title: `Maximum des ${s.name}`,
-          detail: `${s.detail} Jusqu'à ${s.zhr} météores par heure sous un ciel parfait.`,
-          rank: s.zhr >= 80 ? 1 : 2,
-        });
-      }
+      const day = startOfDay(new Date(Date.UTC(y, s.month - 1, s.day, 12)), timeZone);
+      const date = new Date(day.getTime() + 2 * HOUR);
+      const moonlight = Math.round(moonPosition(date).illumination * 100);
+      push(`shower-${s.name}`, {
+        date,
+        kind: "meteores",
+        title: `Maximum des ${s.name}`,
+        detail: `${s.detail} Jusqu'à ${s.zhr} météores par heure sous un ciel parfait. Lune éclairée à ${moonlight} %${moonlight > 60 ? " : elle masquera les plus faibles." : "."}`,
+        rank: s.zhr >= 80 ? 1 : 2,
+      });
     }
   }
 
-  const seen = new Set<string>();
-  return events
-    .filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)))
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  return events.sort((a, b) => a.date.getTime() - b.date.getTime());
 }
 
-interface Snap {
-  moonPhase: number;
-  sunLon: number;
-  moon: { ra: number; dec: number };
-  planets: Record<PlanetName, { ra: number; dec: number }>;
-  elong: Record<PlanetName, number>;
-}
+const BODIES = ["lune", ...PLANET_NAMES] as const;
+type Body = (typeof BODIES)[number];
+const BODY_LABELS: Record<Body, string> = { lune: "Lune", ...PLANET_LABELS };
 
-function snapshot(t: Date): Snap {
-  const sun = sunPosition(t);
-  const moon = moonPosition(t);
-  const planets = {} as Record<PlanetName, { ra: number; dec: number }>;
-  const elong = {} as Record<PlanetName, number>;
-  for (const p of PLANET_NAMES) {
-    const pos = planetPosition(p, t);
-    planets[p] = { ra: pos.ra, dec: pos.dec };
-    elong[p] = separation({ ra: sun.ra, dec: sun.dec }, pos);
-  }
+type Snap = Record<Body | "sun", { ra: number; dec: number }>;
+
+function snapshot(ms: number): Snap {
+  const date = new Date(ms);
+  const planet = (name: PlanetName) => planetPosition(name, date);
   return {
-    moonPhase: moon.phase,
-    sunLon: sun.lon,
-    moon: { ra: moon.ra, dec: moon.dec },
-    planets,
-    elong,
+    sun: sunPosition(date),
+    lune: moonPosition(date),
+    mercure: planet("mercure"),
+    venus: planet("venus"),
+    mars: planet("mars"),
+    jupiter: planet("jupiter"),
+    saturne: planet("saturne"),
+    uranus: planet("uranus"),
+    neptune: planet("neptune"),
   };
 }
 
-function crossed(a: number, b: number, target: number): boolean {
-  const norm = (v: number) => ((((v - target) % 1) + 1.5) % 1) - 0.5;
-  const x = norm(a);
-  const y = norm(b);
-  return x < 0 && y >= 0 && Math.abs(x) < 0.1 && Math.abs(y) < 0.1;
+/** Minimum de `f` entre deux instants, à la minute près. */
+function extremum(lo: number, hi: number, f: (ms: number) => number): Date {
+  while (hi - lo > 60_000) {
+    const third = (hi - lo) / 3;
+    if (f(lo + third) < f(hi - third)) hi -= third;
+    else lo += third;
+  }
+  return new Date((lo + hi) / 2);
 }
 
 export const EVENT_LABELS: Record<EventKind, string> = {

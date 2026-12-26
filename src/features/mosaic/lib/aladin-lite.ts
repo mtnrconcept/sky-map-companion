@@ -159,6 +159,30 @@ export interface AladinApi {
   ): AladinInstance;
 }
 
+/** Commandes d'Aladin : sans nom accessible et en anglais dans la version 3.8.2. */
+const CONTROL_LABELS: readonly [selector: string, label: string][] = [
+  [".aladin-cooFrame select", "Système de coordonnées"],
+  [".aladin-location-copy", "Copier les coordonnées du centre"],
+  [".aladin-location input", "Chercher un objet ou des coordonnées"],
+  ["button.aladin-zoom-in", "Zoom avant"],
+  ["button.aladin-zoom-out", "Zoom arrière"],
+  [".aladin-projection-control button, button.aladin-projection-control", "Changer de projection"],
+  [".aladin-fullScreen-control button, button.aladin-fullScreen-control", "Plein écran"],
+];
+
+export function labelAladinControls(element: HTMLElement): void {
+  for (const [selector, label] of CONTROL_LABELS) {
+    for (const control of element.querySelectorAll(selector)) {
+      control.setAttribute("aria-label", label);
+      if (control instanceof HTMLInputElement) control.placeholder = "Chercher un objet…";
+      const tooltip = control
+        .closest(".aladin-tooltip-container")
+        ?.querySelector(":scope > .aladin-tooltip");
+      if (tooltip) tooltip.textContent = label;
+    }
+  }
+}
+
 let aladinLoader: Promise<AladinApi> | null = null;
 let patchedApi: AladinApi | null = null;
 
@@ -188,6 +212,7 @@ function patchAladinApi(api: AladinApi): AladinApi {
       surveyUrl: [initialUrl],
       hipsList: [...favorites.values()],
     });
+    labelAladinControls(element);
     const originalSetBaseImageLayer = instance.setBaseImageLayer.bind(instance);
     instance.setBaseImageLayer = (survey) =>
       originalSetBaseImageLayer(

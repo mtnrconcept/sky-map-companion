@@ -1,30 +1,89 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Telescope, MapPin, UserPlus, UserMinus, Settings, Sparkles, Grid3X3 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MapPin, Pencil, Telescope, UserMinus, UserPlus } from "lucide-react";
 import { toast } from "sonner";
+import { LoadError } from "@/components/LoadError";
+import { ProfileForm } from "@/components/ProfileForm";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
-import { Link } from "@tanstack/react-router";
+import { supabase } from "@/integrations/supabase/client";
+import { throwUnlessDuplicate } from "@/lib/social";
 
-interface Profile {
-  id: string;
-  display_name: string | null;
-  avatar_url: string | null;
-  bio: string | null;
-  location: string | null;
-  followers_count: number;
-  following_count: number;
-  posts_count: number;
+interface MosaicStats {
+  xp_total: number;
+  pioneer_cells: number;
+}
+
+function FollowButton({ viewerId, userId }: { viewerId: string; userId: string }) {
+  const queryClient = useQueryClient();
+  const queryKey = ["is-following", viewerId, userId];
+  const { data: following } = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("follows")
+        .select("id")
+        .eq("follower_id", viewerId)
+        .eq("following_id", userId)
+        .maybeSingle();
+      if (error) throw error;
+      return data !== null;
+    },
+  });
+  const toggle = useMutation({
+    mutationFn: async (follow: boolean) => {
+      if (follow) {
+        const { error } = await supabase
+          .from("follows")
+          .insert({ follower_id: viewerId, following_id: userId });
+        throwUnlessDuplicate(error);
+        return;
+      }
+      const { error } = await supabase
+        .from("follows")
+        .delete()
+        .eq("follower_id", viewerId)
+        .eq("following_id", userId);
+      if (error) throw error;
+    },
+    onSuccess: (_, follow) => {
+      queryClient.setQueryData(queryKey, follow);
+      void queryClient.invalidateQueries({ queryKey: ["profile"] });
+      toast.success(follow ? "Vous suivez cet astronome !" : "Abonnement annulé.");
+    },
+    onError: () => toast.error("Votre abonnement n'a pas pu être modifié."),
+  });
+
+  return (
+    <Button
+      size="sm"
+      variant={following ? "outline" : "default"}
+      onClick={() => toggle.mutate(!following)}
+      disabled={following === undefined || toggle.isPending}
+    >
+      {following ? <UserMinus aria-hidden="true" /> : <UserPlus aria-hidden="true" />}
+      {following ? "Ne plus suivre" : "Suivre"}
+    </Button>
+  );
+}
+
+function Stat({ value, label }: { value: number | undefined; label: string }) {
+  return (
+    <div className="flex flex-col-reverse">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-lg font-bold tabular-nums">{value?.toLocaleString("fr-FR") ?? "—"}</dd>
+    </div>
+  );
 }
 
 export function UserProfile({ userId }: { userId: string }) {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
   const isOwnProfile = user?.id === userId;
 
-  const { data: profile, isLoading } = useQuery({
+  const profile = useQuery({
     queryKey: ["profile", userId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -33,164 +92,86 @@ export function UserProfile({ userId }: { userId: string }) {
           "id, display_name, avatar_url, bio, location, followers_count, following_count, posts_count",
         )
         .eq("id", userId)
-        .single();
-      if (error) throw error;
-      return data as Profile;
-    },
-  });
-
-  const { data: isFollowing } = useQuery({
-    queryKey: ["is-following", user?.id, userId],
-    queryFn: async () => {
-      if (!user) return false;
-      const { data } = await supabase
-        .from("follows")
-        .select("id")
-        .eq("follower_id", user.id)
-        .eq("following_id", userId)
         .maybeSingle();
-      return !!data;
+      if (error) throw error;
+      return data;
     },
-    enabled: !!user && !isOwnProfile,
+    retry: 1,
   });
-
-  const { data: mosaicStats } = useQuery({
+  const { data: mosaic } = useQuery({
     queryKey: ["mosaic-stats", userId],
     queryFn: async () => {
       const response = await fetch(`/api/mosaic/stats?user_id=${encodeURIComponent(userId)}`);
       if (!response.ok) throw new Error("Statistiques mosaïque indisponibles");
-      return ((await response.json()) as { stats: { xp_total: number; pioneer_cells: number } })
-        .stats;
+      return ((await response.json()) as { stats: MosaicStats }).stats;
     },
+    retry: 1,
   });
 
-  const followMutation = useMutation({
-    mutationFn: async () => {
-      if (!user) throw new Error("Non authentifié");
-      if (isFollowing) {
-        await supabase
-          .from("follows")
-          .delete()
-          .eq("follower_id", user.id)
-          .eq("following_id", userId);
-      } else {
-        await supabase.from("follows").insert({ follower_id: user.id, following_id: userId });
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["is-following"] });
-      queryClient.invalidateQueries({ queryKey: ["profile", userId] });
-      toast.success(isFollowing ? "Abonnement annulé." : "Vous suivez cet astronome !");
-    },
-    onError: () => toast.error("Action impossible."),
-  });
-
-  if (isLoading) {
+  if (profile.isError) {
+    return (
+      <LoadError
+        message="Ce profil est indisponible pour le moment."
+        onRetry={() => void profile.refetch()}
+      />
+    );
+  }
+  if (!profile.data) {
     return (
       <Card>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          Chargement du profil
+        <CardContent role="status" className="py-12 text-center text-sm text-muted-foreground">
+          {profile.isPending ? "Chargement du profil…" : "Ce profil n'existe pas ou plus."}
         </CardContent>
       </Card>
     );
   }
 
-  if (!profile) {
-    return (
-      <Card>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          Profil introuvable.
-        </CardContent>
-      </Card>
-    );
-  }
-
+  const { display_name, avatar_url, bio, location } = profile.data;
   return (
     <Card>
       <CardContent className="pt-6">
-        <div className="flex items-start gap-4">
-          <Avatar className="size-16 shrink-0">
-            <AvatarImage src={profile.avatar_url ?? undefined} />
-            <AvatarFallback className="text-lg">
-              <Telescope className="size-7" />
-            </AvatarFallback>
-          </Avatar>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="truncate text-lg font-semibold">
-                {profile.display_name ?? "Astronome"}
-              </h2>
-
-              {isOwnProfile ? (
-                <Button variant="outline" size="sm" className="gap-1.5" asChild>
-                  <Link to="/auth">
-                    <Settings className="size-3.5" />
-                    Modifier
-                  </Link>
-                </Button>
-              ) : user ? (
-                <Button
-                  size="sm"
-                  variant={isFollowing ? "outline" : "default"}
-                  className="gap-1.5"
-                  onClick={() => followMutation.mutate()}
-                  disabled={followMutation.isPending}
-                >
-                  {isFollowing ? (
-                    <>
-                      <UserMinus className="size-3.5" />
-                      Ne plus suivre
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="size-3.5" />
-                      Suivre
-                    </>
-                  )}
-                </Button>
-              ) : null}
-            </div>
-
-            {profile.location && (
-              <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                <MapPin className="size-3" />
-                {profile.location}
-              </p>
-            )}
-
-            {profile.bio && (
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{profile.bio}</p>
-            )}
-
-            <div className="mt-3 flex gap-4">
-              <div className="text-center">
-                <p className="tabular-nums text-lg font-bold">{profile.posts_count}</p>
-                <p className="text-xs text-muted-foreground">Publications</p>
+        {editing && isOwnProfile ? (
+          <ProfileForm profile={profile.data} onDone={() => setEditing(false)} />
+        ) : (
+          <div className="flex items-start gap-4">
+            <Avatar className="size-16 shrink-0">
+              <AvatarImage src={avatar_url ?? undefined} alt="" />
+              <AvatarFallback>
+                <Telescope className="size-7" aria-hidden="true" />
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="truncate text-lg font-semibold">{display_name ?? "Astronome"}</h2>
+                {isOwnProfile ? (
+                  <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                    <Pencil aria-hidden="true" /> Modifier
+                  </Button>
+                ) : (
+                  user && <FollowButton viewerId={user.id} userId={userId} />
+                )}
               </div>
-              <div className="text-center">
-                <p className="tabular-nums text-lg font-bold">{profile.followers_count}</p>
-                <p className="text-xs text-muted-foreground">Abonnés</p>
-              </div>
-              <div className="text-center">
-                <p className="flex items-center justify-center gap-1 tabular-nums text-lg font-bold text-amber-400">
-                  <Sparkles className="size-3.5" /> {mosaicStats?.xp_total ?? 0}
+              {location && (
+                <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                  <MapPin className="size-3" aria-hidden="true" />
+                  {location}
                 </p>
-                <p className="text-xs text-muted-foreground">XP céleste</p>
-              </div>
-              <div className="text-center">
-                <p className="flex items-center justify-center gap-1 tabular-nums text-lg font-bold text-cyan-400">
-                  <Grid3X3 className="size-3.5" /> {mosaicStats?.pioneer_cells ?? 0}
+              )}
+              {bio && (
+                <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+                  {bio}
                 </p>
-                <p className="text-xs text-muted-foreground">Cellules pionnières</p>
-              </div>
-              <div className="text-center">
-                <p className="tabular-nums text-lg font-bold">{profile.following_count}</p>
-                <p className="text-xs text-muted-foreground">Abonnements</p>
-              </div>
+              )}
+              <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
+                <Stat value={profile.data.posts_count ?? 0} label="Publications" />
+                <Stat value={profile.data.followers_count ?? 0} label="Abonnés" />
+                <Stat value={profile.data.following_count ?? 0} label="Abonnements" />
+                <Stat value={mosaic?.xp_total} label="XP céleste" />
+                <Stat value={mosaic?.pioneer_cells} label="Cellules pionnières" />
+              </dl>
             </div>
           </div>
-        </div>
+        )}
       </CardContent>
     </Card>
   );

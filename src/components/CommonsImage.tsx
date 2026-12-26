@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
+import { isAllowedCommonsAssetUrl } from "@/lib/commons-image-relevance";
 import { cn } from "@/lib/utils";
 
 interface CommonsThumbnailPage {
@@ -20,7 +22,7 @@ async function fetchThumb(query: string): Promise<string | null> {
       gsrlimit: "5",
       prop: "imageinfo",
       iiprop: "url",
-      iiurlwidth: "640",
+      iiurlwidth: "500",
       format: "json",
       origin: "*",
     }).toString();
@@ -34,7 +36,7 @@ async function fetchThumb(query: string): Promise<string | null> {
   );
   for (const p of pages) {
     const t = p.imageinfo?.[0]?.thumburl;
-    if (t) return t as string;
+    if (t && isAllowedCommonsAssetUrl(t, "image")) return t;
   }
   return null;
 }
@@ -49,6 +51,7 @@ export function CommonsImage({
   alt: string;
   className?: string;
 }) {
+  const [broken, setBroken] = useState(false);
   const { data, isLoading } = useQuery({
     queryKey: ["commons-thumb", query],
     queryFn: () => fetchThumb(query),
@@ -63,16 +66,17 @@ export function CommonsImage({
         className,
       )}
     >
-      {data ? (
+      {data && !broken ? (
         <img
           src={data}
           alt={alt}
           loading="lazy"
+          onError={() => setBroken(true)}
           className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
       ) : (
         <div className="flex size-full items-center justify-center">
-          {!isLoading && <Sparkles className="size-5 text-primary/50" />}
+          {!isLoading && <Sparkles className="size-5 text-primary/50" aria-hidden="true" />}
         </div>
       )}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background/80 via-background/10 to-transparent" />

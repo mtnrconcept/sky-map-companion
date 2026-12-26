@@ -102,9 +102,16 @@ export class SkyMoc {
   toCells(maxOrder: number): HealpixCell[] {
     const cells: HealpixCell[] = [];
     const finest = cellWidth(maxOrder);
-    for (let i = 0; i < this.starts.length; i += 1) {
-      let cursor = Math.floor(this.starts[i]! / finest) * finest;
-      const end = Math.ceil(this.ends[i]! / finest) * finest;
+    // Rounding can make neighbours meet: merge them again, or their cells would overlap.
+    const { starts, ends } = SkyMoc.fromRanges(
+      Array.from(this.starts, (start, i) => [
+        Math.floor(start / finest) * finest,
+        Math.ceil(this.ends[i]! / finest) * finest,
+      ]),
+    );
+    for (let i = 0; i < starts.length; i += 1) {
+      let cursor = starts[i]!;
+      const end = ends[i]!;
       while (cursor < end) {
         let order = maxOrder;
         while (order > 0) {

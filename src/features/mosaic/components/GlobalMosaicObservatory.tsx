@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Layers, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -270,6 +271,9 @@ export function GlobalMosaicObservatory({
       if (published) {
         const uncovered = published.moc.complement();
         setZoneMocs((current) => ({ ...current, uncovered }));
+      } else if (zones === "uncovered") {
+        toast.error("Les zones à observer sont indisponibles pour le moment.");
+        setZones(null);
       }
     });
     return () => {
@@ -286,7 +290,12 @@ export function GlobalMosaicObservatory({
         const deep = SkyMoc.union(coverage.values());
         setZoneMocs((current) => ({ ...current, deep }));
       })
-      .catch((reason: unknown) => console.warn("[global-mosaic] deep zones unavailable", reason));
+      .catch((reason: unknown) => {
+        console.warn("[global-mosaic] deep zones unavailable", reason);
+        if (cancelled) return;
+        toast.error("Les zones ultra-détaillées sont indisponibles pour le moment.");
+        setZones(null);
+      });
     return () => {
       cancelled = true;
     };

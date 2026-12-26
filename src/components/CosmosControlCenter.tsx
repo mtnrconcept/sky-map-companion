@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Activity,
   ArrowUpRight,
   Bell,
   BookOpen,
+  Bot,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -12,7 +14,7 @@ import {
   Compass,
   Crosshair,
   Eye,
-  Globe2,
+  Grid3X3,
   Layers3,
   LocateFixed,
   Map,
@@ -24,10 +26,8 @@ import {
   Satellite,
   Search,
   Send,
-  Settings2,
   ShieldCheck,
   Sparkles,
-  Telescope,
   Users,
   X,
   Zap,
@@ -280,16 +280,22 @@ export function CosmosControlCenter() {
   const [visibleCount, setVisibleCount] = useState(20);
   const [visibleOwnCount, setVisibleOwnCount] = useState(20);
 
-  useEffect(() => {
-    changePeriod(1440);
-  }, [changePeriod]);
+  const drawerClose = useRef<HTMLButtonElement>(null);
+
+  // Le focus entre dans le tiroir à l'ouverture et revient au bouton d'origine ensuite.
   useEffect(() => {
     if (!reportOpen) return;
+    const opener = document.activeElement;
+    drawerClose.current?.focus();
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setReportOpen(false);
+      // Échap ferme d'abord une liste déroulante ouverte dans le formulaire.
+      if (event.key === "Escape" && !event.defaultPrevented) setReportOpen(false);
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (opener instanceof HTMLElement) opener.focus();
+    };
   }, [reportOpen]);
 
   const demo = showMode === "demo" ? makeDemoData(demoAnchor) : null;
@@ -363,9 +369,11 @@ export function CosmosControlCenter() {
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  const linkedCount = allObservations.filter((obs) => obs.event_id).length;
+  const latest = allObservations[0];
   const kpis = [
     {
-      label: "Observations (24 h)",
+      label: `Observations (${showMode === "demo" || sinceMinutes === 1440 ? "24 h" : "2 h"})`,
       value: dataReady && validFeed ? String(allObservations.length) : "—",
       icon: Radio,
       note: allObservations.length >= 200 ? "200 derniers éléments" : "Signalements affichés",
@@ -377,22 +385,33 @@ export function CosmosControlCenter() {
       note: "Rapprochements reçus",
     },
     {
-      label: "Événement suivi",
-      value: dataReady && validFeed ? (featured ? "1" : "0") : "—",
-      icon: Zap,
-      note: featured ? "Analyse sélectionnée" : "Aucune sélection",
+      label: "Positions estimées",
+      value: dataReady && validFeed ? String(triCount) : "—",
+      icon: Crosshair,
+      note: "Croisement des visées",
     },
-    { label: "Observateurs actifs", value: "—", icon: Users, note: "Mesure non disponible" },
-    { label: "Couverture (pays)", value: "—", icon: Globe2, note: "Mesure non disponible" },
+    {
+      label: "Témoins rapprochés",
+      value: dataReady && validFeed ? String(linkedCount) : "—",
+      icon: Users,
+      note: "Rattachés à un événement",
+    },
+    {
+      label: "Dernier signalement",
+      value: latest ? shortTime(latest.observed_at).slice(0, 5) : "—",
+      icon: Clock3,
+      note: latest ? phenomenonLabel(latest.phenomenon_type) : "Aucun sur la période",
+    },
   ];
 
   return (
     <main className="cosmos-ops">
       <aside
         className={"cs-sidebar" + (showMobileNav ? " cs-sidebar-open" : "")}
+        inert={reportOpen}
         aria-label="Navigation Sky Map Companion"
       >
-        <a href="/" className="cs-brand">
+        <Link to="/" className="cs-brand">
           <span className="cs-brand-orbit">
             <Orbit size={29} />
           </span>
@@ -401,7 +420,7 @@ export function CosmosControlCenter() {
             <br />
             Companion
           </span>
-        </a>
+        </Link>
         <button
           type="button"
           className="cs-nav-close"
@@ -411,18 +430,18 @@ export function CosmosControlCenter() {
           <X size={18} />
         </button>
         <nav className="cs-side-links" aria-label="Navigation principale">
-          <a href="/">
+          <Link to="/">
             <Map size={19} />
-            Accueil
-          </a>
-          <a href="/cosmos-live" className="cs-active" aria-current="page">
+            Carte du ciel
+          </Link>
+          <Link to="/explorer">
+            <Search size={19} />
+            Explorer
+          </Link>
+          <Link to="/cosmos-live" className="cs-active" aria-current="page">
             <Radio size={19} />
             Cosmos Live <i />
-          </a>
-          <a href="/">
-            <Telescope size={19} />
-            Carte du ciel
-          </a>
+          </Link>
           <button type="button" onClick={() => openTable("events")}>
             <Layers3 size={19} />
             Événements
@@ -431,20 +450,28 @@ export function CosmosControlCenter() {
             <Activity size={19} />
             Analyses
           </button>
-          <a href="/astrostack">
+          <Link to="/astrostack">
             <Satellite size={19} />
             AstroStack
-          </a>
-          <a href="/communaute">
+          </Link>
+          <Link to="/mosaic">
+            <Grid3X3 size={19} />
+            Mosaïque
+          </Link>
+          <Link to="/assistant">
+            <Bot size={19} />
+            Assistant
+          </Link>
+          <Link to="/communaute">
             <Users size={19} />
             Communauté
-          </a>
+          </Link>
         </nav>
         <div className="cs-sidebar-bottom">
-          <a href="/ressources">
+          <Link to="/ressources">
             <BookOpen size={17} />
             Ressources
-          </a>
+          </Link>
           <button
             type="button"
             onClick={() => {
@@ -458,7 +485,7 @@ export function CosmosControlCenter() {
         </div>
       </aside>
 
-      <div className="cs-workspace">
+      <div className="cs-workspace" inert={reportOpen}>
         <header className="cs-topbar">
           <button
             className="cs-mobile-menu"
@@ -564,9 +591,8 @@ export function CosmosControlCenter() {
                 {(
                   [
                     ["map", "Carte en temps réel"],
-                    ["trajectories", "Trajectoires"],
                     ["density", "Densité"],
-                    ["network", "Réseau"],
+                    ["network", "Réseau de témoins"],
                   ] as Array<[CosmosMapMode, string]>
                 ).map(([mode, label]) => (
                   <button
@@ -652,7 +678,7 @@ export function CosmosControlCenter() {
               <div className="cs-feature-action">
                 <span>
                   <Eye size={14} />{" "}
-                  {featured ? "Analyse collective · à vérifier" : "Surveillance en cours"}
+                  {featured ? "Analyse collective · à vérifier" : "Deux témoins sont nécessaires"}
                 </span>
                 <button
                   type="button"
@@ -715,6 +741,7 @@ export function CosmosControlCenter() {
               <div className="cs-tabs cs-data-tabs">
                 <button
                   type="button"
+                  aria-pressed={tableMode === "observations"}
                   onClick={() => setTableMode("observations")}
                   className={tableMode === "observations" ? "cs-tab-active" : ""}
                 >
@@ -722,6 +749,7 @@ export function CosmosControlCenter() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={tableMode === "events"}
                   onClick={() => setTableMode("events")}
                   className={tableMode === "events" ? "cs-tab-active" : ""}
                 >
@@ -729,6 +757,7 @@ export function CosmosControlCenter() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={tableMode === "analysis"}
                   onClick={() => setTableMode("analysis")}
                   className={tableMode === "analysis" ? "cs-tab-active" : ""}
                 >
@@ -736,6 +765,7 @@ export function CosmosControlCenter() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={tableMode === "mine"}
                   onClick={() => setTableMode("mine")}
                   className={tableMode === "mine" ? "cs-tab-active" : ""}
                 >
@@ -808,11 +838,14 @@ export function CosmosControlCenter() {
                     {!allObservations.length && (
                       <div className="cs-table-empty">
                         <Radio size={23} />
-                        <strong>Aucun signalement pour ces filtres</strong>
-                        <span>
-                          La carte et le moteur restent actifs. Vous pouvez être le premier
-                          observateur.
-                        </span>
+                        <strong>
+                          {validFeed
+                            ? "Aucun signalement pour ces filtres"
+                            : isLoading
+                              ? "Chargement des signalements…"
+                              : "Signalements indisponibles"}
+                        </strong>
+                        <span>Vous avez vu quelque chose dans le ciel ? Décrivez-le.</span>
                         <button type="button" onClick={() => setReportOpen(true)}>
                           Signaler un phénomène <ChevronRight size={15} />
                         </button>
@@ -1023,9 +1056,10 @@ export function CosmosControlCenter() {
             </section>
           </div>
 
-          <footer className="cs-live-ticker" aria-live="polite">
+          <footer className="cs-live-ticker">
             <span className="cs-ticker-label">
-              <span className="cs-pulse-dot" /> Flux en direct
+              <span className="cs-pulse-dot" />{" "}
+              {showMode === "demo" ? "Simulation" : isLive ? "Flux en direct" : "Flux en veille"}
             </span>
             {allObservations.length ? (
               allObservations.slice(0, 6).map((obs) => (
@@ -1036,7 +1070,9 @@ export function CosmosControlCenter() {
                 </span>
               ))
             ) : (
-              <span className="cs-ticker-idle">Surveillance active · aucun événement récent</span>
+              <span className="cs-ticker-idle">
+                {validFeed ? "Aucun signalement sur la période" : "En attente du flux"}
+              </span>
             )}
             <span className="cs-ticker-end">
               {isRefreshing
@@ -1059,7 +1095,6 @@ export function CosmosControlCenter() {
 
       <div
         className={"cs-modal-backdrop" + (reportOpen ? "" : " cs-modal-hidden")}
-        aria-hidden={!reportOpen}
         onMouseDown={(event) => {
           if (event.currentTarget === event.target) setReportOpen(false);
         }}
@@ -1079,6 +1114,7 @@ export function CosmosControlCenter() {
               <p>Le signalement sera analysé après son enregistrement sécurisé.</p>
             </div>
             <button
+              ref={drawerClose}
               type="button"
               onClick={() => setReportOpen(false)}
               className="cs-drawer-close"

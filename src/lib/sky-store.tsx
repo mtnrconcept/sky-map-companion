@@ -8,24 +8,25 @@ import {
   useState,
   type ReactNode,
 } from "react";
-
-export interface ObservingLocation {
-  name: string;
-  latitude: number;
-  longitude: number;
-}
+import { parsePrefs, type ObservingLocation } from "@/lib/sky-prefs";
 
 export const DEFAULT_LOCATION: ObservingLocation = {
   name: "Paris",
   latitude: 48.8566,
   longitude: 2.3522,
+  timeZone: "Europe/Paris",
 };
+
+/** Voyage dans le temps permis par les curseurs, en minutes : de −12 heures à +3 jours. */
+export const TIME_RANGE = { min: -720, max: 4320, step: 10 } as const;
+
+export type GeoStatus = "idle" | "pending" | "ok" | "denied" | "unavailable";
 
 interface SkyState {
   location: ObservingLocation;
   setLocation: (l: ObservingLocation) => void;
   geolocate: () => void;
-  geoStatus: "idle" | "pending" | "denied" | "ok";
+  geoStatus: GeoStatus;
   date: Date;
   offsetMinutes: number;
   setOffsetMinutes: (m: number) => void;
@@ -41,46 +42,42 @@ interface SkyState {
   toggleLines: () => void;
   showLabels: boolean;
   toggleLabels: () => void;
+  /** Ciel éclairé par le Soleil ; désactivé, les étoiles restent visibles en plein jour. */
+  showDaylight: boolean;
+  toggleDaylight: () => void;
 }
 
 const SkyContext = createContext<SkyState | null>(null);
 
 const STORAGE_KEY = "carte-du-ciel:prefs";
 
-interface StoredPrefs {
-  location?: ObservingLocation;
-  nightMode?: boolean;
-  showLines?: boolean;
-  showLabels?: boolean;
-}
-
-function readPrefs(): StoredPrefs {
-  if (typeof window === "undefined") return {};
-  try {
-    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
-  } catch {
-    return {};
-  }
-}
-
-export function SkyProvider({ children }: { children: ReactNode }) {
+export function SkyProvider({
+  renderedAt,
+  children,
+}: {
+  /** Instant du premier rendu, le même côté serveur et navigateur. */
+  renderedAt: number;
+  children: ReactNode;
+}) {
   const [location, setLocationState] = useState<ObservingLocation>(DEFAULT_LOCATION);
   const [nightMode, setNightMode] = useState(false);
   const [showLines, setShowLines] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
+  const [showDaylight, setShowDaylight] = useState(true);
   const [offsetMinutes, setOffsetMinutes] = useState(0);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date(renderedAt));
   const [selected, setSelected] = useState<string | null>(null);
   const [target, setTarget] = useState<string | null>(null);
-  const [geoStatus, setGeoStatus] = useState<"idle" | "pending" | "denied" | "ok">("idle");
+  const [geoStatus, setGeoStatus] = useState<GeoStatus>("idle");
   const hydrated = useRef(false);
 
   useEffect(() => {
-    const p = readPrefs();
+    const p = parsePrefs(window.localStorage.getItem(STORAGE_KEY));
     if (p.location) setLocationState(p.location);
     if (p.nightMode !== undefined) setNightMode(p.nightMode);
     if (p.showLines !== undefined) setShowLines(p.showLines);
     if (p.showLabels !== undefined) setShowLabels(p.showLabels);
+    if (p.showDaylight !== undefined) setShowDaylight(p.showDaylight);
     hydrated.current = true;
   }, []);
 
@@ -88,11 +85,12 @@ export function SkyProvider({ children }: { children: ReactNode }) {
     if (!hydrated.current) return;
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ location, nightMode, showLines, showLabels }),
+      JSON.stringify({ location, nightMode, showLines, showLabels, showDaylight }),
     );
-  }, [location, nightMode, showLines, showLabels]);
+  }, [location, nightMode, showLines, showLabels, showDaylight]);
 
   useEffect(() => {
+    setNow(new Date());
     const t = window.setInterval(() => setNow(new Date()), 15000);
     return () => window.clearInterval(t);
   }, []);
@@ -101,9 +99,14 @@ export function SkyProvider({ children }: { children: ReactNode }) {
     document.documentElement.classList.toggle("night", nightMode);
   }, [nightMode]);
 
+  const setLocation = useCallback((next: ObservingLocation) => {
+    setLocationState(next);
+    setGeoStatus("idle");
+  }, []);
+
   const geolocate = useCallback(() => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGeoStatus("denied");
+    if (!navigator.geolocation) {
+      setGeoStatus("unavailable");
       return;
     }
     setGeoStatus("pending");
@@ -116,7 +119,7 @@ export function SkyProvider({ children }: { children: ReactNode }) {
         });
         setGeoStatus("ok");
       },
-      () => setGeoStatus("denied"),
+      (error) => setGeoStatus(error.code === error.PERMISSION_DENIED ? "denied" : "unavailable"),
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 },
     );
   }, []);
@@ -125,7 +128,7 @@ export function SkyProvider({ children }: { children: ReactNode }) {
 
   const value: SkyState = {
     location,
-    setLocation: setLocationState,
+    setLocation,
     geolocate,
     geoStatus,
     date,
@@ -143,6 +146,8 @@ export function SkyProvider({ children }: { children: ReactNode }) {
     toggleLines: () => setShowLines((v) => !v),
     showLabels,
     toggleLabels: () => setShowLabels((v) => !v),
+    showDaylight,
+    toggleDaylight: () => setShowDaylight((v) => !v),
   };
 
   return <SkyContext.Provider value={value}>{children}</SkyContext.Provider>;
