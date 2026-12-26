@@ -44,4 +44,26 @@ describe("qualifyImage", () => {
       "black-clipping",
     );
   });
+
+  test.each([
+    ["200/1000 Newtonian", 0.78, 3.1, "high-definition"],
+    ["reduced C8", 0.61, 3, "high-definition"],
+    ["small refractor", 2.4, 6.2, "detailed"],
+    ["135 mm lens", 5.7, 14, "wide-field"],
+    ["75 mm lens", 11.8, 35, "discovery"],
+  ])("accepts correctly sampled stars from a %s", (_name, scale, fwhm, resolutionClass) => {
+    expect(qualifyImage({ ...valid, pixelScaleArcsec: scale, fwhmArcsec: fwhm })).toMatchObject({
+      eligible: true,
+      resolutionClass,
+    });
+  });
+
+  test("refuses a missed focus and lowers the class of a softer image", () => {
+    expect(qualifyImage({ ...valid, pixelScaleArcsec: 0.78, fwhmArcsec: 7 }).blockers).toContain(
+      "poor-fwhm",
+    );
+    expect(qualifyImage({ ...valid, pixelScaleArcsec: 0.6, fwhmArcsec: 4.5 }).resolutionClass).toBe(
+      "detailed",
+    );
+  });
 });
