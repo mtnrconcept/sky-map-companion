@@ -96,6 +96,7 @@ INTERIOR_ORDER = 11
 EUCLID_SKY = (37.0, 38.0, 42.0)
 # Pixels across the frame of a picture while it is corrected.
 PICTURE_RASTER = 300
+DARK_BACKGROUND = 20
 
 # Mosaics of hundreds of fields, far wider than the screen when they appear. Their
 # outline is a staircase with narrow slits, too fine for a single small grid: they
@@ -642,9 +643,18 @@ class Workshop:
         for other in below:
             covered = np.maximum(covered, alpha_at(other.alpha, other.frame, lon, lat))
         brightest = BRIGHTEST_TARGET + (BRIGHTEST_PICTURE - BRIGHTEST_TARGET) * covered
+        # Black on a black sky cannot be seen: the stars next to it are kept.
+        notches = wide_blanks(pixels[..., 3] > 128, observed, size)
+        notches &= blur(target.mean(axis=-1), 3) > DARK_BACKGROUND
         entry = self.correct(
-            slot, frame, pixels, observed, size, target, brightest[..., None]
+            slot, frame, pixels, observed, size, target, brightest[..., None], notches
         )
+        # The viewer reads the opacity between the nodes: those around a black
+        # area must be at zero, or a trace of it would show on a bright background.
+        nodes = len(entry.alpha)
+        reach = 2 * math.ceil((PICTURE_RASTER - 1) / (nodes - 1)) + 1
+        places = np.rint(np.linspace(0, PICTURE_RASTER - 1, nodes)).astype(int)
+        entry.alpha[ndimage.maximum_filter(notches, reach)[np.ix_(places, places)]] = 0
         entry.picture = picture
         return entry, halo
 
@@ -1205,6 +1215,15 @@ def empty_border(pixels: np.ndarray, observed: np.ndarray) -> np.ndarray:
         labels, _ = ndimage.label(np.pad(blank | ~observed, 1, constant_values=True))
         empty |= blank & (labels[1:-1, 1:-1] == labels[0, 0])
     return empty
+
+
+def wide_blanks(published: np.ndarray, observed: np.ndarray, size: float) -> np.ndarray:
+    """Black areas around a picture, up to their corners, without its narrow gaps."""
+    reach = max(2, int(0.05 * size))
+    blank = np.pad(~observed, reach + 2, constant_values=True)
+    wide = ndimage.binary_opening(blank, iterations=reach)
+    wide = ndimage.binary_dilation(wide, iterations=reach + 1, mask=blank)
+    return wide[reach + 2 : -reach - 2, reach + 2 : -reach - 2] & published
 
 
 def subtracted_areas(pixels: np.ndarray, observed: np.ndarray) -> np.ndarray:
