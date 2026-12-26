@@ -1,6 +1,5 @@
 import {
   deepSkyNeeded,
-  desiFootprintNeeded,
   LAYER_ORDER,
   OPAQUE_SLOTS,
   planLayers,
@@ -88,6 +87,7 @@ export function createSkyViewController(
   const refinements = new Set<LayerSlot>();
   const retryTimers = new Set<ReturnType<typeof setTimeout>>();
   let skyMapVisible = false;
+  let deepImagesVisible = true;
   let deepSkyRequested = false;
   let interiors: ReadonlyMap<LayerSlot, SkyMoc> = new Map();
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
@@ -172,7 +172,6 @@ export function createSkyViewController(
     lastUpdate = performance.now();
     const view = readSkyView(aladin);
     if (!view) return;
-    if (desiFootprintNeeded(view)) loadFootprint("desi");
     if (deepSkyNeeded(view)) loadDeepSky();
     const absent = LAYER_ORDER.filter((slot) => !sources.has(slot));
     const plan = planLayers({
@@ -182,6 +181,7 @@ export function createSkyViewController(
       current: new Set(stack.states().keys()),
       unavailable: new Set([...unavailable, ...absent]),
       skyMapVisible,
+      deepImagesVisible,
       refinements,
     });
     stack.set(
@@ -223,6 +223,10 @@ export function createSkyViewController(
     },
     setSkyMapVisible(visible: boolean) {
       skyMapVisible = visible;
+      requestUpdate();
+    },
+    setDeepImagesVisible(visible: boolean) {
+      deepImagesVisible = visible;
       requestUpdate();
     },
     retry() {

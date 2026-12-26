@@ -4,18 +4,14 @@ import type { SkyMoc } from "./moc";
 /**
  * Which image layers belong on screen.
  *
- * The background is Aladin's own surveys, unchanged at every close zoom level
- * so that the stars never move. Only once the background has no more detail to
- * give do the deep images appear, where one really exists.
- *
- * Measured offsets (2026-12, cross-correlation of the published tiles):
- *   Pan-STARRS ↔ DESI 0.23″ (max 0.47″) · DSS2 ↔ DESI 0.87″ (max 1.67″)
+ * The background is DSS2 at every zoom level: one source, so the stars never
+ * move and the nebulae keep their look. Deep images only appear once even the
+ * sharpened DSS2 has no more detail to give, where one really exists.
  */
 /** Bottom to top: the sharpest image wins where several exist. */
 export const DEEP_SLOTS = [
   "euclid-q1",
   "euclid-dr1",
-  "euclid-ero",
   "hubble",
   "phat",
   "cosmos-web",
@@ -23,33 +19,24 @@ export const DEEP_SLOTS = [
 ] as const;
 export type DeepSlot = (typeof DEEP_SLOTS)[number];
 
-export type LayerSlot =
-  "dss2" | "pan-starrs" | "desi" | DeepSlot | "sky-map" | "sky-map-standard" | "sky-map-deep";
+export type LayerSlot = "dss2" | DeepSlot | "sky-map" | "sky-map-standard" | "sky-map-deep";
 
 /** Bottom to top. JPEG surveys are opaque, so they can only be backgrounds. */
 export const LAYER_ORDER: readonly LayerSlot[] = [
   "dss2",
-  "pan-starrs",
-  "desi",
   ...DEEP_SLOTS,
   "sky-map",
   "sky-map-standard",
   "sky-map-deep",
 ];
-export const OPAQUE_SLOTS: ReadonlySet<LayerSlot> = new Set(["dss2", "pan-starrs"]);
+export const OPAQUE_SLOTS: ReadonlySet<LayerSlot> = new Set(["dss2"]);
 export const SKY_MAP_REFINEMENT_SLOTS = ["sky-map-standard", "sky-map-deep"] as const;
 
+/** Sky Map refinements have no use above this scale. */
+export const REFINEMENT_MAX_PIXEL_SCALE_ARCSEC = 6;
 /**
- * Pan-STARRS covers every cell north of −30° without a hole (checked against
- * its own MOC), so this rule needs no network and works from the first frame.
- */
-export const PAN_STARRS_MIN_DEC_DEG = -29.9;
-export const PAN_STARRS_MAX_FOV_DEG = 45;
-/** Above this scale DSS2 shows the same detail for a quarter of the weight. */
-export const DESI_MAX_PIXEL_SCALE_ARCSEC = 6;
-/**
- * One screen pixel then equals one Pan-STARRS pixel: zooming further on the
- * background would only enlarge it.
+ * One screen pixel then equals one pixel of the sharpened DSS2: zooming
+ * further on it would only enlarge it.
  */
 export const DEEP_MAX_PIXEL_SCALE_ARCSEC = 0.25;
 /** A layer already on screen stays until the view is clearly past its limit. */
@@ -65,6 +52,7 @@ export interface LayerPlanInput {
   /** Surveys whose server failed; the plan falls back without them. */
   unavailable: ReadonlySet<LayerSlot>;
   skyMapVisible: boolean;
+  deepImagesVisible: boolean;
   /** Published Sky Map refinements, whether or not their coverage is known. */
   refinements: ReadonlySet<LayerSlot>;
 }
@@ -82,24 +70,8 @@ export function planLayers(input: LayerPlanInput): LayerSlot[] {
   const touches = (slot: LayerSlot) => extent(coverage, slot) !== "none";
 
   const wanted = new Set<LayerSlot>();
-  const panStarrs =
-    usable("pan-starrs") &&
-    within("pan-starrs", view.fovDeg, PAN_STARRS_MAX_FOV_DEG) &&
-    view.points.length > 0 &&
-    view.points.every((point) => point !== undefined && point[1] >= PAN_STARRS_MIN_DEC_DEG);
-
-  if (panStarrs) wanted.add("pan-starrs");
-  else {
-    if (usable("dss2")) wanted.add("dss2");
-    if (
-      usable("desi") &&
-      within("desi", view.pixelScaleArcsec, DESI_MAX_PIXEL_SCALE_ARCSEC) &&
-      touches("desi")
-    ) {
-      wanted.add("desi");
-    }
-  }
-  for (const slot of [...DEEP_SLOTS].reverse()) {
+  if (usable("dss2")) wanted.add("dss2");
+  for (const slot of input.deepImagesVisible ? [...DEEP_SLOTS].reverse() : []) {
     if (!usable(slot) || !within(slot, view.pixelScaleArcsec, DEEP_MAX_PIXEL_SCALE_ARCSEC)) {
       continue;
     }
@@ -114,7 +86,7 @@ export function planLayers(input: LayerPlanInput): LayerSlot[] {
       if (
         input.refinements.has(slot) &&
         usable(slot) &&
-        within(slot, view.pixelScaleArcsec, DESI_MAX_PIXEL_SCALE_ARCSEC) &&
+        within(slot, view.pixelScaleArcsec, REFINEMENT_MAX_PIXEL_SCALE_ARCSEC) &&
         // Without a readable footprint, show the publication rather than lose it.
         (!coverage.has(slot) || touches(slot))
       ) {
@@ -123,14 +95,6 @@ export function planLayers(input: LayerPlanInput): LayerSlot[] {
     }
   }
   return LAYER_ORDER.filter((slot) => wanted.has(slot));
-}
-
-/** The DESI footprint is only worth downloading near its part of the sky. */
-export function desiFootprintNeeded(view: SkyView): boolean {
-  return (
-    view.pixelScaleArcsec <= DESI_MAX_PIXEL_SCALE_ARCSEC * 4 &&
-    view.points.some((point) => point !== undefined && point[1] < PAN_STARRS_MIN_DEC_DEG)
-  );
 }
 
 /** Loaded slightly before the zoom level at which deep images appear. */

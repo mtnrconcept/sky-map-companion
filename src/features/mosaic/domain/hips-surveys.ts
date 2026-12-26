@@ -40,8 +40,8 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 11,
     coverage: "wide",
     referenceRole: "wide",
-    layerSlot: "pan-starrs",
-    description: "Fond optique au nord de −30°, exactement aligné sur les tuiles Sky Map.",
+    description:
+      "Étoiles fines au nord de −30°. Leur netteté est reportée sur le fond DSS2, pas leurs couleurs.",
   },
   {
     id: "CDS/P/DESI-Legacy-Surveys/DR10/color",
@@ -53,8 +53,7 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 11,
     coverage: "wide",
     referenceRole: "wide",
-    layerSlot: "desi",
-    description: "Relevé optique profond, superposé au fond là où Pan-STARRS n'existe pas.",
+    description: "Relevé optique profond hors de la Voie lactée, réservé à la comparaison.",
   },
   {
     id: "CDS/P/Euclid/Q1/color",
@@ -108,8 +107,8 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 12,
     coverage: "targeted",
     referenceRole: "deep",
-    layerSlot: "euclid-ero",
-    description: "Nébuleuses, amas et galaxies proches photographiés au lancement d'Euclid.",
+    description:
+      "Champs du lancement d'Euclid, en fausses couleurs infrarouges : réservés à la comparaison.",
     credit: {
       text: "ESA/Euclid/Euclid Consortium/NASA",
       url: "https://www.cosmos.esa.int/web/euclid/ero-credits",
@@ -198,8 +197,7 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     coverage: "all-sky",
     referenceRole: "base",
     layerSlot: "dss2",
-    description:
-      "Fond optique tout-ciel, utilisé en vue large et partout où aucun relevé plus profond n'existe.",
+    description: "Fond optique de tout le ciel, à tous les zooms.",
   },
   {
     id: "CDS/P/2MASS/color",

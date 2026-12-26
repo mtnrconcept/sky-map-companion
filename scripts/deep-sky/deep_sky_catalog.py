@@ -1,8 +1,8 @@
 """Find the public deep-sky images that really improve the closest zoom.
 
-The map keeps Aladin's surveys as they are. This tool only answers one
-question: where does a public image show finer detail than the Pan-STARRS
-background, at the right place? The stars of every image are compared with
+The map shows DSS2, sharpened with the stars of Pan-STARRS. This tool only
+answers one question: where does a public image show finer detail than
+Pan-STARRS, at the right place? The stars of every image are compared with
 those of the background, or with the Gaia catalogue, before it is accepted:
 outreach pictures are often placed by hand and would make the stars jump when
 they appear.
@@ -61,7 +61,7 @@ ENOUGH_STARS = 5
 GAIA_EPOCH = 2016.0
 IMAGE_EPOCH = 2015.0
 GAIA_URL = "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv"
-# Surveys already shown by the viewer, both aligned on Gaia.
+# Both aligned on Gaia. The viewer places its stars on Pan-STARRS.
 NORTH_BACKGROUND = ("https://alasky.cds.unistra.fr/Pan-STARRS/DR1/color-i-r-g", "jpg")
 SOUTH_BACKGROUND = (
     "https://alasky.cds.unistra.fr/DESI-legacy-surveys/DR10/CDS_P_DESI-Legacy-Surveys_DR10_color",
@@ -87,7 +87,8 @@ class DeepSurvey:
 
 # Chosen by eye among the registry surveys finer than the background. Left out:
 # GOODS (cyan cast), MATLAS and the Fornax survey (no visible gain), Rubin First
-# Look and HSC (seeing close to the background), CFHTLS (opaque, black borders).
+# Look and HSC (seeing close to the background), CFHTLS (opaque, black borders),
+# Euclid ERO (false colours that repaint the nebulae of the background).
 _CDS = "https://alasky.cds.unistra.fr"
 DEEP_SURVEYS: tuple[DeepSurvey, ...] = (
     DeepSurvey(
@@ -101,12 +102,6 @@ DEEP_SURVEYS: tuple[DeepSurvey, ...] = (
         "ESAC/P/EUC/COLOUR_HANNA",
         "https://esdchips.esac.esa.int/Euclid/DR1/COLOUR_WIDE",
         False,
-    ),
-    DeepSurvey(
-        "euclid-ero",
-        "CDS/P/Euclid/ERO/color",
-        f"{_CDS}/Euclid/ERO/CDS_P_Euclid_ERO_color",
-        True,
     ),
     DeepSurvey("hubble", "CDS/P/HST/EPO", f"{_CDS}/HST-outreach/CDS_P_HST_EPO", True),
     DeepSurvey("phat", "CDS/P/HST/PHAT/color", f"{_CDS}/PHAT/color", True),

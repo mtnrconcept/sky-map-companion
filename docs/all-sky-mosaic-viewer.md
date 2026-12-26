@@ -4,7 +4,8 @@
 
 La page `/mosaic` représente la sphère céleste complète et ne dépend pas du catalogue `astro_objects` pour autoriser la navigation.
 
-- Le fond est celui d'Aladin, inchangé. Au zoom le plus fort, et seulement là où elles existent, des images spatiales plus fines prennent le relais.
+- Le fond est le relevé DSS2, à tous les zooms. Au zoom rapproché, il est affiné dans le navigateur. Au zoom le plus fort, et seulement là où elles existent, des images spatiales plus fines prennent le relais.
+- Deux cases, sous « Couches affichées », permettent de couper l'affinage du fond ou les images spatiales.
 - La mosaïque Sky Map est masquée par défaut ; un bouton l'affiche. Le bouton « Zones à observer » teinte en rouge le ciel non couvert.
 - « Voir une image ultra-détaillée » emmène sur une image vérifiée au hasard ; « Zones ultra-détaillées » les montre toutes en bleu.
 - Les HiPS externes restent servis par leurs producteurs/CDS. Ils ne sont jamais recopiés dans Supabase Storage.
@@ -13,23 +14,30 @@ La page `/mosaic` représente la sphère céleste complète et ne dépend pas du
 
 ## Fond du ciel
 
-`domain/layer-plan.ts` garde le même fond à tous les zooms rapprochés, pour que les étoiles ne bougent pas :
+Un seul relevé, DSS2, sert de fond à tous les zooms : les couleurs ne changent pas et les étoiles ne bougent pas.
 
-| Couche     | Quand                                         | Pourquoi                             |
-| ---------- | --------------------------------------------- | ------------------------------------ |
-| DSS2       | champ > 45°, ou vue touchant le sud de −29,9° | seule couverture optique complète    |
-| Pan-STARRS | champ ≤ 45° entièrement au nord de −29,9°     | fond le plus fin au nord, 0,2″/pixel |
-| DESI       | sur DSS2, dans son empreinte, sous 6″/pixel   | meilleur relevé du ciel austral      |
+DSS2 s'arrête à 0,8″/pixel (niveau N9) et ses étoiles sont floues. Le dossier `sharpen/` en calcule une version plus fine :
+
+| Niveau     | Contenu                                                                      |
+| ---------- | ---------------------------------------------------------------------------- |
+| N0 à N8    | DSS2 publié                                                                  |
+| N9         | DSS2 recalé sur les étoiles de Pan-STARRS (il est décalé de 0,6″ en moyenne) |
+| N10 et N11 | nébuleuses et couleurs de DSS2, étoiles et relief fin de Pan-STARRS          |
+
+- `recipe.ts` décrit les étapes, `align.ts` mesure le décalage, `filters.ts` contient les filtres.
+- `sharp-sky.ts` se présente à Aladin comme un relevé ordinaire : il répond lui-même aux adresses `/api/mosaic/dss2-sharp/…` et confie le calcul à trois processus en arrière-plan. La tuile DSS2 reste affichée en attendant.
+- Rien n'est stocké ni recopié sur un serveur : la licence de DSS2 ne le permet pas.
+- Pan-STARRS s'arrête à −30° de déclinaison. Plus au sud, ou s'il ne répond pas, DSS2 est seulement lissé.
 
 ## Images ultra-détaillées
 
-Elles apparaissent sous 0,25″ par pixel d'écran, quand le fond n'a plus de détail à donner. Du dessous vers le dessus : Euclid Q1, Euclid DR1, premières images d'Euclid, Hubble, PHAT, COSMOS-Web, Webb. Une image entièrement cachée par une autre n'est pas téléchargée.
+Elles apparaissent sous 0,25″ par pixel d'écran, quand le fond n'a plus de détail à donner. Du dessous vers le dessus : Euclid Q1, Euclid DR1, Hubble, PHAT, COSMOS-Web, Webb. Une image entièrement cachée par une autre n'est pas téléchargée.
 
 Rien n'est copié : les tuiles restent chez leurs producteurs, qui sont crédités sous la carte. Euclid Q1 est sous licence CC BY-NC 3.0 IGO, donc sans usage commercial.
 
 `data/deep-sky.json` contient les zones vérifiées par l'outil `scripts/deep-sky/deep_sky_catalog.py`. Une image est acceptée si :
 
-- ses étoiles font moins de 0,8″, contre 1,2″ pour le fond ;
+- ses étoiles font moins de 0,8″, contre 1,2″ pour Pan-STARRS ;
 - ses étoiles tombent à moins de 0,35″ de celles du fond ou du catalogue Gaia DR3, ce qui départage car Pan-STARRS est lui-même décalé jusqu'à 0,45″ par endroits.
 
 Une image impossible à vérifier est écartée. Pour chercher de nouveaux relevés, puis mettre le fichier à jour (avec les paquets Python de `workers/science`) :
@@ -42,7 +50,7 @@ python scripts/deep-sky/deep_sky_catalog.py discover
 python scripts/deep-sky/deep_sky_catalog.py --cache-dir /tmp/deep verify --output src/features/mosaic/data/deep-sky.json
 ```
 
-Un nouveau relevé s'ajoute dans `DEEP_SURVEYS` (outil), `HIPS_SURVEYS` et `DEEP_SLOTS` (viewer), après l'avoir regardé : les relevés GOODS, MATLAS, Fornax, HSC, CFHTLS et Rubin First Look ont été écartés, pour leur rendu ou parce qu'ils ne sont pas plus fins que le fond.
+Un nouveau relevé s'ajoute dans `DEEP_SURVEYS` (outil), `HIPS_SURVEYS` et `DEEP_SLOTS` (viewer), après l'avoir regardé : les relevés GOODS, MATLAS, Fornax, HSC, CFHTLS, Rubin First Look et les premières images d'Euclid ont été écartés, pour leurs fausses couleurs ou parce qu'ils ne sont pas plus fins que le fond.
 
 ## Chargement et mémoire
 

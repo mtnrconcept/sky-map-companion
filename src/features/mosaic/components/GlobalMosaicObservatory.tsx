@@ -37,6 +37,7 @@ import {
 } from "../lib/sky-view-controller";
 import { createStellarIdentifier, type StellarIdentifier } from "../lib/stellar-identification";
 import { drawSkyZones } from "../lib/sky-zones";
+import { createSharpSky, SHARP_SKY_ORDER, type SharpSky } from "../sharpen/sharp-sky";
 import { createViewReadoutStore } from "../lib/view-readout-store";
 import { useSkyOverlays, type SkyOverlayConnection } from "../hooks/useSkyOverlays";
 import { SkyOverlayPanel } from "./SkyOverlayPanel";
@@ -156,6 +157,9 @@ export function GlobalMosaicObservatory() {
   const [deepHipsPointer, setDeepHipsPointer] = useState<IvoaHipsPointer | null>(null);
   const [mirrorHost, setMirrorHost] = useState<string | null>(null);
   const [layerSnapshot, setLayerSnapshot] = useState<SkyViewSnapshot>(NO_LAYERS);
+  const backgroundRef = useRef<{ mirrorUrl: string; sharpSky: SharpSky | null } | null>(null);
+  const [sharpened, setSharpened] = useState(false);
+  const [deepImagesVisible, setDeepImagesVisible] = useState(true);
   const [skyMapVisible, setSkyMapVisible] = useState(false);
   const [zones, setZones] = useState<Zones | null>(null);
   const [zoneMocs, setZoneMocs] = useState<Partial<Record<Zones, SkyMoc>>>({});
@@ -267,16 +271,23 @@ export function GlobalMosaicObservatory() {
       setMirrorHost(null);
       setLayerSnapshot(NO_LAYERS);
       setSkyMapVisible(false);
+      setDeepImagesVisible(true);
 
       const [api, mirror] = await Promise.all([
         loadAladinLite(),
         resolveHealthyDss2Mirror(aborter.signal),
       ]);
       if (cancelled) return;
+      const sharpSky = mirror.verified ? createSharpSky(mirror.url) : null;
+      backgroundRef.current = { mirrorUrl: mirror.url, sharpSky };
+      setSharpened(sharpSky !== null);
       // Aladin starts on a server that has just answered: a stalled survey
       // would block its whole image queue. Our own server is the last resort.
       const initial: { slot: LayerSlot; source: SurveySource } = mirror.verified
-        ? { slot: "dss2", source: { url: mirror.url, label: describeLayer("dss2").label } }
+        ? {
+            slot: "dss2",
+            source: { url: sharpSky?.url ?? mirror.url, label: describeLayer("dss2").label },
+          }
         : {
             slot: "sky-map",
             source: {
@@ -383,8 +394,11 @@ export function GlobalMosaicObservatory() {
       controllerRef.current = null;
       stellarIdentifierRef.current?.dispose();
       stellarIdentifierRef.current = null;
+      const sharpSky = backgroundRef.current?.sharpSky;
+      backgroundRef.current = null;
       const aladin = aladinRef.current;
       aladinRef.current = null;
+      sharpSky?.dispose();
       if (!aladin) return;
       aladin.off("objectClicked");
       aladin.off("click");
@@ -409,6 +423,21 @@ export function GlobalMosaicObservatory() {
     if (!aladin) return;
     aladin.setProjection(nextProjection);
     if (nextProjection === "SIN" && readout.get().fovDeg > 160) aladin.setFoV(LOCAL_FOV_DEG);
+  };
+
+  const toggleSharpening = (enabled: boolean) => {
+    const background = backgroundRef.current;
+    if (!background?.sharpSky) return;
+    setSharpened(enabled);
+    controllerRef.current?.addSurvey("dss2", {
+      url: enabled ? background.sharpSky.url : background.mirrorUrl,
+      label: describeLayer("dss2").label,
+    });
+  };
+
+  const toggleDeepImages = (visible: boolean) => {
+    setDeepImagesVisible(visible);
+    controllerRef.current?.setDeepImagesVisible(visible);
   };
 
   const toggleSkyMap = useCallback(() => {
@@ -628,10 +657,10 @@ export function GlobalMosaicObservatory() {
                 aria-hidden="true"
               />
               <div>
-                <p className="font-medium">Partout · fond du ciel Aladin</p>
+                <p className="font-medium">Partout · fond DSS2 affiné</p>
                 <p className="text-xs text-muted-foreground">
-                  Un même point du ciel garde les mêmes relevés à tous les zooms rapprochés : les
-                  étoiles ne se déplacent pas quand la vue devient plus fine.
+                  Les nébuleuses et leurs couleurs viennent de DSS2. Au nord de −30°, les étoiles y
+                  sont remplacées par celles de Pan-STARRS, deux à trois fois plus fines.
                 </p>
               </div>
             </div>
@@ -669,9 +698,11 @@ export function GlobalMosaicObservatory() {
                     <Badge variant="outline" className="shrink-0">
                       {layerSnapshot.layers.get(slot) === "loading"
                         ? "chargement"
-                        : layer.maxOrder !== undefined
-                          ? `N${layer.maxOrder}`
-                          : "actif"}
+                        : slot === "dss2" && sharpened
+                          ? `N${SHARP_SKY_ORDER}`
+                          : layer.maxOrder !== undefined
+                            ? `N${layer.maxOrder}`
+                            : "actif"}
                     </Badge>
                   </li>
                 );
@@ -680,6 +711,23 @@ export function GlobalMosaicObservatory() {
             <p className="text-muted-foreground">
               Du dessus vers le dessous. Une couche hors du champ est retirée de la mémoire.
             </p>
+            {(
+              [
+                ["Affiner le fond DSS2", sharpened, toggleSharpening],
+                ["Images Webb, Hubble et Euclid", deepImagesVisible, toggleDeepImages],
+              ] as const
+            ).map(([label, checked, toggle]) => (
+              <label key={label} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-cyan-400"
+                  checked={checked}
+                  disabled={!overlayConnection}
+                  onChange={(event) => toggle(event.target.checked)}
+                />
+                {label}
+              </label>
+            ))}
           </CardContent>
         </Card>
 
@@ -725,9 +773,10 @@ export function GlobalMosaicObservatory() {
           </CardHeader>
           <CardContent className="space-y-2 text-xs text-muted-foreground">
             <p>
-              Pan-STARRS sert de fond au nord de −30°, DSS2 et DESI au sud. Quand il n'a plus de
-              détail à montrer, une image plus fine apparaît si elle existe. Leur position a été
-              vérifiée sur les étoiles ; les images mal placées sont écartées.
+              Le fond DSS2 reste le même à tous les zooms. Sa netteté est calculée dans votre
+              navigateur, sans changer ses couleurs. Quand il n'a plus de détail à montrer, une
+              image plus fine apparaît si elle existe. Leur position a été vérifiée sur les étoiles
+              ; les images mal placées sont écartées.
             </p>
             <p>
               Sky Map publie séparément une pyramide Deep N10–N14, calculée uniquement avec les
