@@ -4,8 +4,8 @@
 
 La page `/mosaic` représente la sphère céleste complète et ne dépend pas du catalogue `astro_objects` pour autoriser la navigation.
 
-- Le fond est le relevé DSS2, à tous les zooms. Au zoom rapproché, il est affiné dans le navigateur. Au zoom le plus fort, et seulement là où elles existent, des images spatiales plus fines prennent le relais.
-- Deux cases, sous « Couches affichées », permettent de couper l'affinage du fond ou les images spatiales.
+- Le fond est le relevé DSS2, à tous les zooms. Au zoom rapproché, il est affiné dans le navigateur. Au zoom le plus fort, et seulement là où elles existent, des photos plus fines prennent le relais.
+- Deux cases, sous « Couches affichées », permettent de couper l'affinage du fond ou les images ultra-détaillées.
 - La mosaïque Sky Map est masquée par défaut ; un bouton l'affiche. Le bouton « Zones à observer » teinte en rouge le ciel non couvert.
 - « Voir une image ultra-détaillée » emmène sur une image vérifiée au hasard ; « Zones ultra-détaillées » les montre toutes en bleu.
 - Les HiPS externes restent servis par leurs producteurs/CDS. Ils ne sont jamais recopiés dans Supabase Storage.
@@ -18,16 +18,17 @@ Un seul relevé, DSS2, sert de fond à tous les zooms : les couleurs ne changent
 
 DSS2 s'arrête à 0,8″/pixel (niveau N9) et ses étoiles sont floues. Le dossier `sharpen/` en calcule une version plus fine :
 
-| Couche           | Niveaux    | Contenu                                                                                        |
-| ---------------- | ---------- | ---------------------------------------------------------------------------------------------- |
-| fond             | N0 à N8    | DSS2 publié                                                                                    |
-| fond             | N9         | DSS2 recalé sur les étoiles de Pan-STARRS (il est décalé de 0,6″ en moyenne)                   |
-| détail au-dessus | N10 et N11 | nébuleuses et couleurs de DSS2, étoiles et relief fin de Pan-STARRS ; transparent en attendant |
+| Couche           | Niveaux    | Contenu                                                                                    |
+| ---------------- | ---------- | ------------------------------------------------------------------------------------------ |
+| fond             | N0 à N8    | DSS2 publié                                                                                |
+| fond             | N9         | DSS2 recalé sur les étoiles du relevé affinant (il est décalé de 0,6″ en moyenne)          |
+| détail au-dessus | N10 et N11 | nébuleuses et couleurs de DSS2, étoiles et relief fin du relevé ; transparent en attendant |
 
 - `recipe.ts` décrit les étapes, `align.ts` mesure le décalage, `filters.ts` contient les filtres.
 - `sharp-sky.ts` présente ces deux couches à Aladin comme des relevés ordinaires : il répond lui-même aux adresses `/api/mosaic/dss2/…` et confie le calcul à trois processus en arrière-plan.
 - Rien n'est stocké ni recopié sur un serveur : la licence de DSS2 ne le permet pas.
-- Pan-STARRS s'arrête à −30° de déclinaison. Plus au sud, ou s'il ne répond pas, DSS2 est seulement lissé.
+- Au cœur des nébuleuses grillées, Pan-STARRS a des défauts : étoiles percées, plaques vertes, zones vides. `reliefTrust` les reconnaît et le relief y est reconstitué d'après ce qui les entoure.
+- `star-surveys.ts` choisit le relevé affinant : Pan-STARRS au nord de −29,4°, DESI Legacy Surveys (DR11) plus au sud, et DECaPS dans la Voie lactée australe que DESI évite. À eux trois, ils couvrent tout le ciel. S'ils ne répondent pas, DSS2 est seulement lissé.
 
 ## Apparition progressive
 
@@ -36,23 +37,37 @@ Rien n'apparaît d'un coup : l'opacité de chaque couche dépend du zoom (`opaci
 | Couche                          | Invisible à partir de | Entièrement visible à |
 | ------------------------------- | --------------------- | --------------------- |
 | détail du fond                  | 0,8″ par pixel        | 0,4″ par pixel        |
-| Webb, Hubble, Euclid            | 0,6″ par pixel        | 0,2″ par pixel        |
+| images ultra-détaillées         | 0,6″ par pixel        | 0,2″ par pixel        |
 | publications Sky Map détaillées | 6″ par pixel          | 3″ par pixel          |
 
-Le chargement commence dès le début du fondu. Après un zoom brusque, une couche attend ses premières images puis monte en une demi-seconde. Elle s'efface de la même façon avant d'être retirée de la mémoire.
+Le chargement commence dès le début du fondu. Après un zoom brusque, une couche calculée dans le navigateur attend de couvrir tout l'écran, puis monte en une demi-seconde : une tuile manquante se verrait comme un carré (`lib/tile-activity.ts`). Elle s'efface de la même façon avant d'être retirée de la mémoire.
 
 ## Images ultra-détaillées
 
-Elles sont entièrement visibles sous 0,2″ par pixel d'écran, quand le fond n'a plus de détail à donner. Du dessous vers le dessus : Euclid Q1, Euclid DR1, Hubble, PHAT, COSMOS-Web, Webb. Une image entièrement cachée par une autre n'est pas téléchargée.
+Elles sont entièrement visibles sous 0,2″ par pixel d'écran, quand le fond n'a plus de détail à donner. Le navigateur les réunit en une seule couche, `deep`, avec une seule opacité : des couches séparées, à demi transparentes en même temps, laisseraient voir le fond à travers chacune d'elles et dessineraient leurs bords. Du dessous vers le dessus :
 
-Rien n'est copié : les tuiles restent chez leurs producteurs, qui sont crédités sous la carte. Euclid Q1 est sous licence CC BY-NC 3.0 IGO, donc sans usage commercial.
+| Collection                         | Contenu                                                                 | Source                         |
+| ---------------------------------- | ----------------------------------------------------------------------- | ------------------------------ |
+| `rubin`                            | amas de la Vierge, Lagune et Trifide (Vera-Rubin, premières images)     | tuiles HiPS du CDS             |
+| `ground`                           | photos des grands télescopes au sol (ESO, NOIRLab)                      | photos originales, une par une |
+| `euclid-q1`, `-dr1`                | champs profonds d'Euclid                                                | tuiles HiPS du CDS et de l'ESA |
+| `euclid-south`, `-north`, `-bulge` | panorama austral, groupe de M81, bulbe de la Voie lactée (Euclid)       | tuiles HiPS de l'ESA           |
+| `phat`                             | galaxie d'Andromède (Hubble)                                            | tuiles HiPS du CDS             |
+| `cosmos-web`                       | champ COSMOS (Webb)                                                     | tuiles HiPS du CDS             |
+| `space`                            | photos de Hubble et Webb, et celles du sol aussi fines (étoiles ≤ 0,4″) | photos originales, une par une |
 
-`data/deep-sky.json` contient les zones vérifiées par l'outil `scripts/deep-sky/deep_sky_catalog.py`. Une image est acceptée si :
+Une image entièrement cachée par une autre n'est pas téléchargée.
 
-- ses étoiles font moins de 0,8″, contre 1,2″ pour Pan-STARRS ;
+Rien n'est copié : les pixels restent chez leurs producteurs, qui sont crédités sous la carte ; la page liste aussi les photos visibles, avec leur auteur et leur lien. Toutes les photos sont sous licence CC BY 4.0. Euclid Q1 est sous licence CC BY-NC 3.0 IGO, donc sans usage commercial.
+
+### Relevés : `deep_sky_catalog.py`
+
+`data/deep-sky.json` contient les zones vérifiées des relevés. Une zone est acceptée si :
+
+- ses étoiles font moins de 0,8″ (2″ pour Rubin, retenu pour sa profondeur et ses nébuleuses jamais brûlées) ;
 - ses étoiles tombent à moins de 0,35″ de celles du fond ou du catalogue Gaia DR3, ce qui départage car Pan-STARRS est lui-même décalé jusqu'à 0,45″ par endroits.
 
-Une image impossible à vérifier est écartée. Pour chercher de nouveaux relevés, puis mettre le fichier à jour (avec les paquets Python de `workers/science`) :
+Une zone impossible à vérifier est écartée. Pour chercher de nouveaux relevés, puis mettre le fichier à jour (avec les paquets Python de `workers/science`) :
 
 ```bash
 python scripts/deep-sky/deep_sky_catalog.py discover
@@ -62,26 +77,47 @@ python scripts/deep-sky/deep_sky_catalog.py discover
 python scripts/deep-sky/deep_sky_catalog.py --cache-dir /tmp/deep verify --output src/features/mosaic/data/deep-sky.json
 ```
 
-### Aucun bord visible
+Un nouveau relevé s'ajoute dans `DEEP_SURVEYS` (outil), `HIPS_SURVEYS` et `DEEP_SLOTS` (viewer), après l'avoir regardé. Ont été écartés, pour leurs fausses couleurs, leurs défauts ou parce qu'ils ne sont pas plus fins que le fond : GOODS, MATLAS, Fornax, HSC, CFHTLS, GALACTICNUCLEUS, les premières images d'Euclid et les archives brutes de Hubble (noir et blanc, traînées de satellites, une couture autour de chaque pose).
 
-Les collections publiées juxtaposent leurs photos telles quelles : bords francs, couleurs différentes, simple moyenne là où elles se chevauchent. L'outil `scripts/deep-sky/seamless_catalog.py` mesure une fois pour toutes la correction à appliquer à chaque groupe de photos :
+### Photos : `picture_catalog.py`
 
-1. il lit le contour exact de chaque photo dans l'index de la collection, et les coins sans données dans les aperçus de l'ESA ;
-2. il mesure le saut de couleur à chaque contour, puis l'annule par une correction qui s'étale sur toute la photo (raccord par gradients, comme pour un panorama) ;
-3. la même correction amène les couleurs du fond DSS2 au bord extérieur, où la photo devient peu à peu transparente. Sur un fond très clair, ce fondu est plus large, arrondi, et suit les formes de l'image ;
-4. là où DSS2 est grillé autour des photos, il autorise le relief de la nébuleuse vu par Pan-STARRS, dans les tons de DSS2 (« halo »).
+Les collections HiPS « outreach » de Hubble et Webb placent leurs photos à une ou deux secondes d'arc près et mélangent celles qui se chevauchent : elles ne servent plus que pour comparer. L'outil part des photos originales, que l'ESA, l'ESO et NOIRLab publient aussi en petites tuiles (format Zoomify) :
 
-Le résultat tient dans `src/features/mosaic/data/blend/` : de petites grilles, sans aucune image copiée. Un visiteur ne télécharge que les fichiers de la région qu'il regarde. Pour les refaire, après `deep_sky_catalog.py` ou quand une collection change :
+1. il lit les catalogues complets des quatre sites et garde les photos du ciel dont la position est publiée, sans les dessins, les versions annotées ni les doublons ;
+2. il repère les étoiles de chaque photo et les reconnaît dans Gaia DR3 (déplacées à la date de la photo), à défaut dans le catalogue de Hubble, Pan-STARRS ou DES. Une photo publiée tournée ou en miroir est reconnue par ses triangles d'étoiles ;
+3. il calcule sa place exacte, déformations de l'optique comprises, en vérifiant que l'accord ne doit rien au hasard ;
+4. il refuse une photo placée à plus de 0,3″, ou dont les étoiles dépassent 1,2″ : le fond affiné fait aussi bien.
+
+Chaque photo existe en plusieurs tailles, chacune moitié de la suivante. Quand une taille est impaire, l'agence a coupé la photo (`cut`), l'a étirée (`stretched`) ou l'a complétée (`padded`). L'outil le reconnaît et le note dans `halving` : sans cela, les étoiles se décalent de près d'un pixel. Une photo dont les morceaux publiés ne suivent aucune de ces règles est refusée.
+
+Les photos regardées une par une puis écartées sont dans deux listes : `DAMAGED` (défauts du détecteur, bruit, dessin par-dessus) et `FOREIGN` (couleurs sans rapport avec le ciel autour, taches sombres sur une nébuleuse claire, grandes vues infrarouges).
 
 ```bash
-python scripts/deep-sky/seamless_catalog.py --cache-dir /tmp/deep --catalog src/features/mosaic/data/deep-sky.json --output src/features/mosaic/data/blend
+python scripts/deep-sky/picture_catalog.py --cache-dir /tmp/deep --output scripts/deep-sky/pictures.json
 ```
 
-Cette commande met aussi à jour les zones entièrement opaques de `deep-sky.json`, car une photo fondue ne cache plus le fond jusqu'à son bord.
+### Aucun bord visible : `seamless_catalog.py`
 
-Dans le navigateur, le dossier `seamless/` applique ces corrections : `seamless-sky.ts` répond aux adresses `/api/mosaic/deep/…`, `blend.ts` corrige chaque tuile en arrière-plan. Il écarte les pixels mélangés des contours et étale ce qui reste d'écart entre les deux côtés. Les photos dont la position a été refusée ne sont plus affichées du tout. Un navigateur incapable de ces calculs montre les images telles que publiées.
+Il mesure une fois pour toutes la correction à appliquer à chaque photo et à chaque zone de relevé :
 
-Un nouveau relevé s'ajoute dans `DEEP_SURVEYS` (outil), `HIPS_SURVEYS` et `DEEP_SLOTS` (viewer), après l'avoir regardé : les relevés GOODS, MATLAS, Fornax, HSC, CFHTLS, Rubin First Look et les premières images d'Euclid ont été écartés, pour leurs fausses couleurs ou parce qu'ils ne sont pas plus fins que le fond.
+1. il empile les images de la moins fine à la plus fine, celles en noir et blanc tout en dessous ;
+2. il mesure l'écart de couleur avec ce qui se trouve dessous, puis l'annule au bord par une correction qui s'étale sur toute la photo (raccord par gradients, comme pour un panorama) ;
+3. il calcule l'opacité : la photo devient peu à peu transparente vers son bord. Sur un fond très clair, ce fondu est plus large, arrondi, et suit les formes de l'image ;
+4. là où DSS2 est grillé autour des photos, il autorise le relief de la nébuleuse vu par Pan-STARRS, dans les tons de DSS2 (« halo »).
+
+Les zones où Euclid DR1 a soustrait le cœur des grandes galaxies en même temps que le ciel (trous verts ou noirs) sont laissées au fond, comme les champs vides autour des étoiles très brillantes.
+
+Le résultat tient dans `src/features/mosaic/data/blend/` : de petites grilles (environ 1 Ko par photo), sans aucune image copiée. Un visiteur ne télécharge que les fichiers de la région qu'il regarde. Pour les refaire :
+
+```bash
+python scripts/deep-sky/seamless_catalog.py --cache-dir /tmp/deep --catalog src/features/mosaic/data/deep-sky.json --pictures scripts/deep-sky/pictures.json --output src/features/mosaic/data/blend
+```
+
+Cette commande met aussi à jour dans `deep-sky.json` les zones couvertes par les photos et les zones entièrement opaques.
+
+Dans le navigateur, le dossier `seamless/` compose chaque tuile du ciel en arrière-plan : `seamless-sky.ts` répond aux adresses `/api/mosaic/deep/…`, `photo.ts` choisit les morceaux utiles des photos, juste assez fins pour l'écran, et les met en place, `blend.ts` applique couleurs et opacité. Un relevé moins fin que la photo posée dessus est agrandi. Une tuile plus fine que toutes ses images n'est pas calculée : Aladin garde la précédente. Une photo retirée par son agence laisse voir le fond, et une image dont le serveur ne répond pas sera redemandée. Un navigateur incapable de ces calculs montre les relevés tels que publiés, l'un sur l'autre.
+
+Le serveur de NOIRLab n'autorise pas les autres sites à lire ses photos : la route `/api/mosaic/photo/noirlab/…` les relaie, sans rien accepter d'autre que ces tuiles, et le CDN les garde.
 
 ## Chargement et mémoire
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from io import BytesIO
-import json
 
 from astropy_healpix import HEALPix
 import astropy.units as u
@@ -15,87 +14,103 @@ from deep_sky_catalog import DEEP_SURVEYS
 
 SURVEYS = {survey.slot: survey for survey in DEEP_SURVEYS}
 CENTRE = (120.0, 20.0)
+HALF = 0.05
 
 
-def square(name: str, east: float, north: float, half: float) -> seamless.Picture:
-    """Picture placed around the test position, in degrees. Corners from the bottom left."""
-    frame = seamless.Frame(*CENTRE, 1.0)
-    x = np.array([east + half, east - half, east - half, east + half])
-    y = np.array([north - half, north - half, north + half, north + half])
-    return seamless.Picture(name, np.column_stack(frame.sky(x, y)))
+def picture(name: str, east: float = 0.0, half: float = HALF, star: float = 0.1) -> dict:
+    """Square picture of half a frame on each side, straight on the sky."""
+    lon, lat = seamless.Frame(*CENTRE, 1.0).sky(np.array([east]), np.array([0.0]))
+    return {
+        "site": "esahubble",
+        "id": name,
+        "title": name,
+        "credit": "NASA, ESA",
+        "scale": 0.05,
+        "size": [4000, 4000],
+        "halving": "stretched",
+        "star_arcsec": star,
+        "ra": float(lon[0]),
+        "dec": float(lat[0]),
+        "half": half,
+        # From -0.65 to 0.65 in the frame, east to the left.
+        "across": [0.5, -1 / 1.3, 0.0],
+        "down": [0.5, 0.0, -1 / 1.3],
+        "stars": 20,
+        "error_arcsec": 0.02,
+        "shift_arcsec": 1.0,
+        "reference": "Gaia DR3",
+    }
 
 
 class FakeSky:
-    """Published tiles painted from a function of the position in degrees."""
+    """A uniform background, and pictures of a uniform light."""
 
-    def __init__(self, deep, background=60.0) -> None:
-        self.deep = deep
+    def __init__(self, lights: dict[str, float], background: float = 60.0) -> None:
+        self.lights = lights
         self.background = background
 
     def __call__(self, url: str) -> bytes | None:
-        if "/Npix" not in url:
-            return None
-        name, extension = url.rsplit("/Npix", 1)[1].split(".")
-        order = int(url.split("Norder")[1].split("/")[0])
-        rows, columns = np.meshgrid(np.arange(512), np.arange(512), indexing="ij")
-        grid = HEALPix(nside=1 << order, order="nested")
-        lon, lat = grid.healpix_to_lonlat(
-            np.full(512 * 512, int(name)),
-            dx=(rows.ravel() + 0.5) / 512,
-            dy=(columns.ravel() + 0.5) / 512,
-        )
-        x, y = seamless.Frame(*CENTRE, 1.0).project(lon.to_value(u.deg), lat.to_value(u.deg))
-        pixels = np.zeros((512 * 512, 4), dtype=np.uint8)
-        if extension == "jpg":
-            pixels[:] = [self.background, self.background, self.background, 255]
+        if "/screen/" in url:
+            light = self.lights[url.rsplit("/", 1)[1].split(".")[0]]
+            pixels = np.full((640, 640, 3), light, dtype=np.uint8)
+        elif url.endswith(".jpg") and "/DSS/" in url:
+            pixels = np.full((512, 512, 3), self.background, dtype=np.uint8)
         else:
-            light = self.deep(np.nan_to_num(x, nan=9.0), np.nan_to_num(y, nan=9.0))
-            pixels[:, :3] = np.nan_to_num(light)[:, None]
-            pixels[:, 3] = np.where(np.isnan(light), 0, 255)
+            return None
         stream = BytesIO()
-        # Lossless in both cases: only the values matter here.
-        Image.fromarray(pixels.reshape(512, 512, 4)).save(stream, "PNG")
+        # Lossless: only the values matter here.
+        Image.fromarray(pixels).save(stream, "PNG")
         return stream.getvalue()
 
 
-def test_outlines_are_read_from_the_index() -> None:
-    record = {
-        "name": "heic1015a",
-        "stc": "POLYGON J2000 270.938 -24.369 270.910 -24.321 270.936 -24.308 270.965 -24.356",
-    }
-    content = (json.dumps(record) + "\nnot json\n").encode()
-    (picture,) = seamless.read_index(content)
-    assert picture.name == "heic1015a"
-    assert picture.corners.shape == (4, 2)
-    assert picture.corners[1].tolist() == [270.910, -24.321]
+def seen_along(workshop, entries, reach: float = 0.06) -> tuple[np.ndarray, np.ndarray]:
+    """What the viewer shows on a line from west to east."""
+    axis = np.linspace(-reach, reach, 241)
+    lon, lat = seamless.Frame(*CENTRE, 1.0).sky(axis[None], np.zeros((1, 241)))
+    restored = seamless.decode(seamless.encode(entries))
+    return axis, workshop.background(lon, lat, 1.8, restored, [])[0, :, 0]
 
 
-def test_only_overlapping_pictures_are_corrected_together() -> None:
-    pictures = [
-        square("a", 0, 0, 0.02),
-        square("b", 0.03, 0, 0.02),
-        square("c", 0.06, 0, 0.02),
-        square("alone", 0.3, 0, 0.02),
-        # Its circle touches the others, its outline does not.
-        square("corner", 0.041, 0.041, 0.0195),
-    ]
-    groups = seamless.group_pictures("hubble", pictures)
-    names = sorted([picture.name for picture in group.pictures] for group in groups)
-    assert names == [["a", "b", "c"], ["alone"], ["corner"]]
-
-
-def test_the_correction_cancels_the_jump_and_nothing_else() -> None:
-    labels = np.zeros((40, 60), dtype=int)
-    labels[:, 30:] = 1
-    slope = np.linspace(0, 30, 60)[None, :, None] * np.ones((40, 1, 3))
-    image = slope + np.where(labels == 1, 150.0, 40.0)[..., None]
-    correction = seamless.solve_correction(
-        labels, image, np.full(image.shape, 90.0), np.full(labels.shape, 1e-6)
+@pytest.mark.parametrize("light", [15.0, 60.0, 200.0])
+def test_a_picture_melts_into_the_background(light: float) -> None:
+    workshop = seamless.Workshop(FakeSky({"a": light}), SURVEYS)
+    result = workshop.blend("space", picture("a"), [])
+    assert result is not None
+    entry, halo = result
+    assert halo is None
+    axis, seen = seen_along(workshop, [entry])
+    # Never a visible step, whatever the difference of 45 to 140 levels.
+    assert np.abs(np.diff(seen)).max() < 4
+    assert np.allclose(seen[np.abs(axis) > 0.65 * HALF], 60, atol=0.5)
+    # The picture is really there, and alone, in its middle.
+    opacity = seamless.alpha_at(
+        entry.alpha, entry.frame, np.array([entry.frame.ra]), np.array([entry.frame.dec])
     )
-    result = image + correction
-    steps = np.diff(result, axis=1)
-    # The slope of the image is kept, the jump of 110 is gone.
-    assert np.abs(steps - np.diff(slope, axis=1)).max() < 1.0
+    assert opacity[0] > 0.99
+
+
+def test_overlapping_pictures_of_different_colours_become_one_image() -> None:
+    workshop = seamless.Workshop(FakeSky({"a": 180, "b": 40}), SURVEYS)
+    entries: list[seamless.Entry] = []
+    for name, east in (("a", -0.015), ("b", 0.015)):
+        result = workshop.blend("space", picture(name, east), entries)
+        assert result is not None
+        entries.append(result[0])
+    _, seen = seen_along(workshop, entries)
+    assert np.abs(np.diff(seen)).max() < 4
+
+
+def test_only_the_border_follows_every_detail_of_the_background() -> None:
+    inside = np.ones((40, 60), dtype=bool)
+    image = np.full((40, 60, 3), 100.0)
+    # A background with bands, which must not be printed on the picture.
+    target = np.repeat(np.where(np.arange(60) // 5 % 2, 130.0, 70.0)[None, :, None], 40, axis=0)
+    target = np.repeat(target, 3, axis=2)
+    pull = np.full(inside.shape, 1e-4)
+    pull[:3] = 1e3
+    correction = seamless.solve_correction(inside, image, target, pull)
+    assert np.allclose(correction[0], target[0] - image[0], atol=0.1)
+    assert np.abs(correction[20:]).max() < 5
 
 
 def test_a_small_grid_reproduces_a_smooth_correction() -> None:
@@ -107,107 +122,145 @@ def test_a_small_grid_reproduces_a_smooth_correction() -> None:
     assert np.abs(found - values).max() < 0.5
 
 
-def test_empty_corner_of_a_camera_is_outlined() -> None:
+def test_black_corners_and_white_margins_are_not_part_of_a_picture() -> None:
     generator = np.random.default_rng(2)
-    preview = generator.integers(40, 200, (300, 300, 4)).astype(np.float32)
-    preview[:120, 180:] = 1
-    (corner,) = seamless.empty_corners(preview)
-    assert np.allclose(corner.min(axis=0), [0.6, 0], atol=0.02)
-    assert np.allclose(corner.max(axis=0), [1, 0.4], atol=0.02)
-    assert len(corner) <= 6
+    pixels = generator.uniform(30, 200, (120, 120, 3))
+    pixels[:40, 80:] = 1
+    pixels[100:] = 255
+    # A dark cloud in the middle is real.
+    pixels[60:80, 40:60] = 2
+    empty = seamless.empty_border(pixels, np.ones((120, 120), dtype=bool))
+    assert empty[5:35, 85:115].all()
+    assert empty[106:, 10:110].all()
+    assert not empty[60:80, 40:60].any()
+    assert not empty[:90, :70].any()
 
 
-def test_the_dark_sky_of_a_picture_is_not_an_empty_corner() -> None:
-    generator = np.random.default_rng(3)
-    preview = np.full((300, 300, 4), 120, dtype=np.float32)
-    preview[:150] = generator.integers(0, 11, (150, 300, 1))
-    assert seamless.empty_corners(preview) == []
+def test_pictures_are_piled_from_the_least_to_the_most_detailed() -> None:
+    wide = picture("wide", half=0.2, star=0.8)
+    medium = picture("medium", east=0.1, half=0.06, star=0.15)
+    fine = picture("fine", half=0.02, star=0.08)
+    alone = picture("alone", east=2.0)
+    piles = sorted(seamless.stacks([fine, alone, wide, medium]), key=len)
+    names = [[item["id"] for item in pile] for pile in piles]
+    assert names == [["alone"], ["wide", "medium", "fine"]]
+    grey = {**picture("grey", half=0.01, star=0.05), "grey": True}
+    (pile,) = seamless.stacks([fine, grey, wide])
+    assert [item["id"] for item in pile] == ["grey", "wide", "fine"]
+    assert [seamless.slot_of(item) for item in (wide, medium)] == ["ground", "space"]
 
 
-def test_two_overlapping_pictures_become_one_image() -> None:
-    # The collection averages the pictures where they overlap: 180, 110, 40.
-    first, second = (-0.015, 0.02), (0.015, 0.02)
-
-    def published(x, y):
-        a = (np.abs(x - first[0]) < first[1]) & (np.abs(y) < 0.02)
-        b = (np.abs(x - second[0]) < second[1]) & (np.abs(y) < 0.02)
-        light = np.where(a & b, 110.0, np.where(a, 180.0, 40.0))
-        return np.where(a | b, light, np.nan)
-
-    workshop = seamless.Workshop(FakeSky(published), SURVEYS)
-    pictures = [square("a", first[0], 0, 0.02), square("b", second[0], 0, 0.02)]
-    (group,) = seamless.group_pictures("hubble", pictures)
-    result = workshop.blend(group, [])
-    assert result is not None
-    entry, halo = result
-    assert halo is None
-
-    axis = np.linspace(-0.04, 0.04, 161)
-    x, y = np.meshgrid(axis, axis)
-    lon, lat = seamless.Frame(*CENTRE, 1.0).sky(x, y)
-    (restored,) = seamless.decode(seamless.encode([entry]))
-    blended = seamless.apply(restored, lon, lat, workshop.pixels("hubble", 1.8, lon, lat))
-    alpha = blended[..., 3:]
-    seen = blended[..., :3] * alpha + 60 * (1 - alpha)
-
-    # Opaque in the middle, transparent on the outline, and never a visible step.
-    assert alpha[80, 80, 0] > 0.99
-    assert alpha[(np.abs(x) > 0.0345) | (np.abs(y) > 0.0195)].max() < 0.03
-    # Pixels on an outline are left to the viewer: compare both sides, 4 pixels apart.
-    row = seen[80, :, 0]
-    outlines = [int(np.argmin(np.abs(axis - edge))) for edge in (-0.005, 0.005)]
-    assert max(abs(row[i + 2] - row[i - 2]) for i in outlines) < 6
-    before = np.nan_to_num(published(x, y), nan=60)[80]
-    assert min(abs(before[i + 2] - before[i - 2]) for i in outlines) >= 70
-    clean = np.ones(len(axis), dtype=bool)
-    for i in outlines:
-        clean[i - 1 : i + 2] = False
-    assert np.abs(np.diff(row[clean])).max() < 6
-
-
-def test_files_keep_the_outlines_and_grids() -> None:
+def test_files_keep_the_corrections_and_credits() -> None:
     frame = seamless.Frame(10.0, -60.0, 0.05)
     grid = np.random.default_rng(4).uniform(-60, 250, (5, 7, 6))
-    entry = seamless.Entry(
-        "webb",
-        frame,
-        np.linspace(0, 1, 36).reshape(6, 6),
-        [np.array([[-0.5, -0.5], [0.5, -0.5], [0, 0.7]])],
-        [0.001],
-        [seamless.Piece([[0]], (-0.5, -0.5, 0.5, 0.7), grid)],
-    )
+    alpha = np.linspace(0, 1, 36).reshape(6, 6)
+    entry = seamless.Entry("space", frame, alpha, (-0.5, -0.5, 0.5, 0.7), grid, picture("Éta"))
+    survey = seamless.Entry("phat", frame, alpha, (-1, -1, 1, 1), grid)
     halo = seamless.Halo(frame, np.eye(4))
-    first, second = seamless.decode(seamless.encode([entry, halo]))
-    assert isinstance(first, seamless.Entry) and isinstance(second, seamless.Halo)
-    assert first.slot == "webb" and first.frame == frame and first.bands == [0.001]
-    assert np.abs(first.alpha - entry.alpha).max() < 0.0021
+    first, second, third = seamless.decode(seamless.encode([entry, survey, halo]))
+    assert isinstance(first, seamless.Entry) and isinstance(third, seamless.Halo)
+    assert first.frame == frame and first.box == entry.box
+    assert first.picture is not None
+    assert first.picture["title"] == "Éta" and first.picture["across"] == [0.5, -1 / 1.3, 0.0]
+    assert "stars" not in first.picture
+    assert isinstance(second, seamless.Entry) and second.picture is None
+    assert np.abs(first.alpha - alpha).max() < 0.0021
     clipped = np.clip(grid[..., :3], -204, 203)
-    assert np.abs(first.pieces[0].grid[..., :3] - clipped).max() <= 0.81
-    assert np.abs(first.pieces[0].grid[..., 3:] - np.maximum(grid[..., 3:], -76.8)).max() <= 0.81
-    assert np.allclose(first.shapes[0], entry.shapes[0])
-    assert np.allclose(second.strength, np.eye(4))
+    assert np.abs(first.grid[..., :3] - clipped).max() <= 0.81
+    assert np.abs(first.grid[..., 3:] - np.maximum(grid[..., 3:], -76.8)).max() <= 0.81
+    assert np.allclose(third.strength, np.eye(4))
 
 
-def test_a_group_is_listed_in_every_file_it_touches() -> None:
-    # The first meridian on the equator separates cells of order 1.
-    assert len(seamless.shards_of(seamless.Frame(0.0, 0.0, 0.1))) > 1
-    assert len(seamless.shards_of(seamless.Frame(20.0, 15.0, 0.1))) == 1
+def test_a_picture_is_listed_in_every_file_it_touches() -> None:
+    # The first meridian on the equator separates cells.
+    assert len(seamless.shards_of(seamless.Frame(0.0, 0.0, 0.1), 2)) > 1
+    assert len(seamless.shards_of(seamless.Frame(20.0, 15.0, 0.1), 1)) == 1
 
 
 def test_only_opaque_cells_hide_the_background() -> None:
     frame = seamless.Frame(*CENTRE, 0.3)
     x, y = np.meshgrid(np.linspace(-1, 1, 60), np.linspace(-1, 1, 60))
-    entry = seamless.Entry("webb", frame, np.clip((0.8 - np.hypot(x, y)) * 5, 0, 1))
+    alpha = np.clip((0.8 - np.hypot(x, y)) * 5, 0, 1)
+    entry = seamless.Entry("space", frame, alpha, (-1, -1, 1, 1), np.zeros((2, 2, 6)))
+    visible, opaque = seamless.seen_cells([entry], seamless.INTERIOR_ORDER)
     grid = HEALPix(nside=1 << seamless.INTERIOR_ORDER, order="nested")
-    middle = int(grid.lonlat_to_healpix(CENTRE[0] * u.deg, CENTRE[1] * u.deg))
-    border = int(grid.lonlat_to_healpix((CENTRE[0] + 0.23) * u.deg, CENTRE[1] * u.deg))
-    cells = np.array([middle, border])
-    assert seamless.opaque_cells([entry], cells).tolist() == [middle]
+
+    def cell(east: float) -> int:
+        lon, lat = frame.sky(np.array([east]), np.array([0.0]))
+        return int(grid.lonlat_to_healpix(lon * u.deg, lat * u.deg)[0])
+
+    assert cell(0.0) in opaque and cell(0.0) in visible
+    assert cell(0.72) in visible and cell(0.72) not in opaque
+    assert cell(0.9) not in visible
 
 
 @pytest.mark.parametrize("light", [10.0, 60.0, 240.0])
 def test_targets_never_burn_the_pictures(light: float) -> None:
     toned = seamless.calm(np.full((1, 1, 3), light))
     assert toned.max() <= seamless.BRIGHTEST_TARGET
-    if light < 70:
+    if light < 60:
         assert np.allclose(toned, light)
+    # The bright core of a galaxy stays as bright as the background.
+    own = np.full((1, 1, 1), 230.0)
+    assert np.allclose(seamless.calm(np.full((1, 1, 3), light), own), min(light, 230), atol=0.1)
+
+
+def test_the_light_of_another_image_is_followed_exactly() -> None:
+    light = np.full((1, 1, 3), 170.0)
+    assert np.allclose(seamless.calm(light, brightest=seamless.BRIGHTEST_PICTURE), light)
+    burnt = seamless.calm(np.full((1, 1, 3), 255.0), brightest=seamless.BRIGHTEST_PICTURE)
+    assert 170 < burnt.max() <= seamless.BRIGHTEST_PICTURE
+
+
+def test_a_field_of_stars_has_no_corner() -> None:
+    size = 200
+    filled = np.pad(np.ones((size, size), dtype=bool), 20)
+    depth = np.minimum.outer(np.arange(240), np.arange(240)) - 19.0
+    depth = np.minimum(depth, depth[::-1, ::-1]).clip(0)
+    grey = np.full((*filled.shape, 3), 40.0)
+
+    def corner(starry: float) -> float:
+        fade = seamless.Workshop.fade(filled, depth, size, grey, grey, starry)
+        # As far from the centre as the middle of a side, or in the corner.
+        return float(fade[20 + 40, 20 + 40] / fade[20 + 40, 120])
+
+    assert corner(0.6) < 0.75 * corner(0.1)
+
+
+def test_a_galaxy_with_holes_is_left_to_the_background() -> None:
+    rng = np.random.default_rng(1)
+    row, column = np.mgrid[:200, :200]
+    pixels = 38 + rng.normal(0, 1.5, (200, 200, 3))
+    for middle in (50, 150):
+        pixels += 90 * np.exp(-np.hypot(row - 100, column - middle) / 9)[..., None]
+    pixels[95:101, 58:66, 2] = 4  # more than the sky was taken from the first galaxy
+    damaged = seamless.subtracted_areas(pixels, np.ones((200, 200), dtype=bool))
+    assert damaged[100, 50] and damaged[100, 40]
+    assert not damaged[:, 110:].any()
+    assert damaged.mean() < 0.12
+
+
+def test_a_black_field_around_a_bright_star_is_left_to_the_background() -> None:
+    pixels = np.full((200, 200, 3), 24.0)
+    pixels[20:24, 150:154] = 0  # no more than a dead pixel
+    pixels[90:130, 60:110] = 0
+    gaps = seamless.painted_gaps(pixels, np.ones((200, 200), dtype=bool))
+    assert gaps[90:130, 60:110].all() and gaps[84, 80]
+    assert not gaps[:60].any() and not gaps[:, 140:].any()
+
+
+@pytest.mark.parametrize(("slot", "tinted"), [("euclid-bulge", False), ("euclid-q1", True)])
+def test_a_survey_with_natural_colours_keeps_its_hues(slot: str, tinted: bool) -> None:
+    workshop = seamless.Workshop(FakeSky({}), SURVEYS)
+    golden = np.array([200.0, 140.0, 80.0])
+    count = 120
+    pixels = np.dstack([np.tile(golden, (count, count, 1)), np.full((count, count), 255.0)])
+    observed = np.zeros((count, count), dtype=bool)
+    observed[10:-10, 10:-10] = True
+    frame = seamless.Frame(*CENTRE, 0.5)
+    background = np.full((count, count, 3), 60.0)
+    entry = workshop.correct(slot, frame, pixels, observed, 60.0, background)
+    middle = entry.grid[entry.grid.shape[0] // 2, entry.grid.shape[1] // 2]
+    after = middle[:3] + middle[3:]
+    assert after.mean() < golden.mean() - 10
+    assert (abs(after[0] / after[2] - 2.5) > 0.2) == tinted

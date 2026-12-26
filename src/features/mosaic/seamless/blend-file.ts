@@ -1,8 +1,8 @@
 import { frameOf, type Frame } from "./frame";
 
 /**
- * Corrections written by scripts/deep-sky/seamless_catalog.py: for each group
- * of pictures, how opaque and how corrected every point must be.
+ * Corrections written by scripts/deep-sky/seamless_catalog.py: for each picture
+ * or part of a survey, how opaque and how corrected every point must be.
  */
 export interface Grid {
   columns: number;
@@ -11,42 +11,52 @@ export interface Grid {
   values: Float32Array;
 }
 
-export interface Piece {
-  /** Lists of outlines: the points inside exactly those outlines are this piece. */
-  shapes: readonly (readonly number[])[];
-  /** Left, bottom, right, top in the frame. */
-  box: readonly [number, number, number, number];
-  /** Six planes: correction then local level, red green blue. */
-  grid: Grid;
-}
-
-/** Around some groups, where the relief of Pan-STARRS replaces a burnt DSS2. */
+/** Around some pictures, where the relief of Pan-STARRS replaces a burnt DSS2. */
 export interface Halo {
   frame: Frame;
   alpha: Grid;
 }
 
+/** A published picture and its exact place, from scripts/deep-sky/picture_catalog.py. */
+/**
+ * How the agency halved an odd size: the picture was cut to the size below,
+ * stretched to the size above, or padded to it.
+ */
+export type Halving = "cut" | "stretched" | "padded";
+
+export interface Picture {
+  site: string;
+  id: string;
+  title: string;
+  credit: string;
+  /** Size of an original pixel on the sky, in arcseconds. */
+  scale: number;
+  /** Width and height of the original. */
+  size: readonly [number, number];
+  halving: Halving;
+  /** Place in the picture, from 0 to 1, as polynomials of the place in the frame. */
+  across: readonly number[];
+  down: readonly number[];
+}
+
 export interface Blend extends Halo {
   slot: string;
-  /** Outlines of the source pictures: x1, y1, x2, y2… in the frame. */
-  shapes: readonly Float64Array[];
-  /** How far from its outline a picture may really end, in the frame. */
-  bands: readonly number[];
-  pieces: readonly Piece[];
+  /** Part of the frame covered by the grid: left, bottom, right, top. */
+  box: readonly [number, number, number, number];
+  /** Six planes: correction then local level, red green blue. */
+  grid: Grid;
+  /** Null for a survey, whose tiles are published at their place. */
+  picture: Picture | null;
 }
 
 interface FileRecord {
   frame: [number, number, number];
   alpha: number;
   slot?: string;
-  shapes?: number[][];
-  bands?: number[];
-  pieces?: {
-    shapes: number[][];
-    box: [number, number, number, number];
-    columns: number;
-    rows: number;
-  }[];
+  box?: [number, number, number, number];
+  columns?: number;
+  rows?: number;
+  picture?: Picture;
 }
 
 const MAGIC = 0x42594b53; // "SKYB"
@@ -95,25 +105,23 @@ export function parseBlendFile(content: ArrayBuffer): { blends: Blend[]; halos: 
       frame: frameOf(...record.frame),
       alpha: { columns: side, rows: side, values: take(side, side, (value) => value / 255) },
     };
-    if (record.slot === undefined) {
+    const { slot, box, columns, rows, picture } = record;
+    if (slot === undefined || !box || !columns || !rows) {
       halos.push(base);
       continue;
     }
+    const half = 3 * columns * rows;
+    const values = take(
+      columns,
+      6 * rows,
+      (value, index) => (value - (index < half ? CORRECTION_ZERO : LEVEL_ZERO)) * VALUE_STEP,
+    );
     blends.push({
       ...base,
-      slot: record.slot,
-      shapes: (record.shapes ?? []).map((shape) => Float64Array.from(shape)),
-      bands: record.bands ?? [],
-      pieces: (record.pieces ?? []).map(({ shapes, box, columns, rows }) => {
-        const plane = columns * rows;
-        const values = take(
-          columns,
-          6 * rows,
-          (value, index) =>
-            (value - (index < 3 * plane ? CORRECTION_ZERO : LEVEL_ZERO)) * VALUE_STEP,
-        );
-        return { shapes, box, grid: { columns, rows, values } };
-      }),
+      slot,
+      box,
+      grid: { columns, rows, values },
+      picture: picture ?? null,
     });
   }
   return { blends, halos };

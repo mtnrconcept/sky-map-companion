@@ -23,8 +23,10 @@ import {
 import {
   DEEP_FADE,
   DEEP_SLOTS,
+  isPictureSlot,
   LAYER_ORDER,
   type DeepSlot,
+  type PictureSlot,
   type LayerSlot,
 } from "../domain/layer-plan";
 import { SkyMoc } from "../domain/moc";
@@ -51,6 +53,7 @@ import {
   type DeepSource,
   type SeamlessSky,
 } from "../seamless/seamless-sky";
+import { createPictureCredits, type PictureCredit } from "../seamless/picture-credits";
 import { createSharpSky, SHARP_SKY_ORDER, type SharpSky } from "../sharpen/sharp-sky";
 import { createViewReadoutStore } from "../lib/view-readout-store";
 import { useSkyOverlays, type SkyOverlayConnection } from "../hooks/useSkyOverlays";
@@ -86,9 +89,19 @@ interface PublishedSkyLayer {
   hipsUrl: string;
 }
 
+const PICTURE_LAYERS: Record<PictureSlot, { label: string; provider: string; maxOrder: number }> = {
+  space: { label: "Photos Hubble et Webb", provider: "ESA, NASA, CSA et STScI", maxOrder: 14 },
+  ground: { label: "Photos des grands télescopes", provider: "ESO et NOIRLab", maxOrder: 12 },
+};
+
 function deepSources(): Map<DeepSlot, DeepSource> {
   const sources = new Map<DeepSlot, DeepSource>();
   for (const slot of DEEP_SLOTS) {
+    if (isPictureSlot(slot)) {
+      const { label, maxOrder, provider } = PICTURE_LAYERS[slot];
+      sources.set(slot, { url: null, label, maxOrder, credit: `${provider} (CC BY 4.0)` });
+      continue;
+    }
     const survey = surveyForLayer(slot);
     if (!survey) continue;
     const { serviceUrl: url, label, maxOrder, provider, credit } = survey;
@@ -100,13 +113,15 @@ function deepSources(): Map<DeepSlot, DeepSource> {
 function describeLayer(slot: LayerSlot): { label: string; provider: string; maxOrder?: number } {
   const survey = surveyForLayer(slot);
   if (survey) return survey;
+  if (isPictureSlot(slot)) return PICTURE_LAYERS[slot];
   if (slot === "dss2-sharp") {
     return {
       label: "Étoiles et détails affinés",
-      provider: "Pan-STARRS",
+      provider: "Pan-STARRS, DESI et DECaPS",
       maxOrder: SHARP_SKY_ORDER,
     };
   }
+  if (slot === "deep") return { label: "Images ultra-détaillées", provider: "Sky Map" };
   if (slot === "sky-map") {
     return { label: SKY_MAP_LABEL, provider: "Sky Map", maxOrder: GLOBAL_MOSAIC_MAX_ORDER };
   }
@@ -193,6 +208,8 @@ export function GlobalMosaicObservatory({
   const [layerSnapshot, setLayerSnapshot] = useState<SkyViewSnapshot>(NO_LAYERS);
   const sharpSkyRef = useRef<SharpSky | null>(null);
   const seamlessSkyRef = useRef<SeamlessSky | null>(null);
+  const pictureCreditsRef = useRef<ReturnType<typeof createPictureCredits> | null>(null);
+  const [picturesOnScreen, setPicturesOnScreen] = useState<readonly PictureCredit[]>([]);
   const [sharpened, setSharpened] = useState(false);
   const [deepImagesVisible, setDeepImagesVisible] = useState(true);
   const [skyMapVisible, setSkyMapVisible] = useState(false);
@@ -365,17 +382,22 @@ export function GlobalMosaicObservatory({
       });
       aladin.gotoRaDec(ALL_SKY_RA_DEG, ALL_SKY_DEC_DEG);
       aladinRef.current = aladin;
+      const pictureCredits = createPictureCredits(setPicturesOnScreen);
+      pictureCreditsRef.current = pictureCredits;
       const controller = createSkyViewController(api, aladin, {
-        // As published when this browser cannot blend them.
+        // A browser that cannot blend them shows the surveys as published, and
+        // cannot assemble the pictures.
         surveys: new Map(
-          [...deep].map(([slot, { url, label }]) => [
-            slot,
-            { url: seamlessSky?.urls.get(slot) ?? url, label },
-          ]),
+          seamlessSky
+            ? [["deep", { url: seamlessSky.url, label: describeLayer("deep").label }]]
+            : [...deep].flatMap(([slot, { url, label }]): [LayerSlot, SurveySource][] =>
+                url ? [[slot, { url, label }]] : [],
+              ),
         ),
         initial,
         loadDeepSky,
         onChange: setLayerSnapshot,
+        onView: (view) => pictureCredits.update(view),
         onStackChange: () => restoreImageOrderRef.current(),
       });
       controllerRef.current = controller;
@@ -454,6 +476,8 @@ export function GlobalMosaicObservatory({
       if (clickTimer !== null) window.clearTimeout(clickTimer);
       controllerRef.current?.dispose();
       controllerRef.current = null;
+      pictureCreditsRef.current?.dispose();
+      pictureCreditsRef.current = null;
       stellarIdentifierRef.current?.dispose();
       stellarIdentifierRef.current = null;
       const sharpSky = sharpSkyRef.current;
@@ -655,6 +679,21 @@ export function GlobalMosaicObservatory({
               ))}
             </p>
           )}
+          {picturesOnScreen.length > 0 && (
+            <div className="border-t border-white/10 px-3 py-2 text-[11px] text-slate-300">
+              <p>Photos à l'écran, de la plus étendue à la plus petite (CC BY 4.0) :</p>
+              <ul className="mt-1 space-y-0.5">
+                {picturesOnScreen.map(({ key, title, credit, url }) => (
+                  <li key={key}>
+                    <a className="underline" href={url} target="_blank" rel="noreferrer">
+                      {title}
+                    </a>{" "}
+                    <span className="text-slate-400">{credit}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {backgroundWarning && (
             <p
               className="border-t border-amber-400/20 bg-amber-950/20 p-3 text-xs text-amber-100"
@@ -714,8 +753,8 @@ export function GlobalMosaicObservatory({
               <div>
                 <p className="font-medium">Au zoom maximal · images ultra-détaillées</p>
                 <p className="text-xs text-muted-foreground">
-                  Webb, Hubble et Euclid prennent le relais là où ils ont photographié le ciel, avec
-                  des étoiles deux à quatre fois plus fines que le fond.
+                  Webb, Hubble, Euclid et les grands télescopes au sol prennent le relais là où ils
+                  ont photographié le ciel, avec des étoiles bien plus fines que le fond.
                 </p>
               </div>
             </div>
@@ -727,8 +766,9 @@ export function GlobalMosaicObservatory({
               <div>
                 <p className="font-medium">Partout · fond DSS2 affiné</p>
                 <p className="text-xs text-muted-foreground">
-                  Les nébuleuses et leurs couleurs viennent de DSS2. Au nord de −30°, les étoiles y
-                  sont remplacées par celles de Pan-STARRS, deux à trois fois plus fines.
+                  Les nébuleuses et leurs couleurs viennent de DSS2. Les étoiles y sont remplacées
+                  par celles de Pan-STARRS au nord, de DESI et DECaPS au sud, deux à trois fois plus
+                  fines.
                 </p>
               </div>
             </div>
@@ -780,7 +820,7 @@ export function GlobalMosaicObservatory({
             {(
               [
                 ["Affiner le fond DSS2", sharpened, toggleSharpening],
-                ["Images Webb, Hubble et Euclid", deepImagesVisible, toggleDeepImages],
+                ["Images ultra-détaillées", deepImagesVisible, toggleDeepImages],
               ] as const
             ).map(([label, checked, toggle]) => (
               <label key={label} className="flex cursor-pointer items-center gap-2 text-sm">

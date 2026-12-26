@@ -45,6 +45,7 @@ import { Route as RessourcesMaterielSlugRouteImport } from './routes/ressources.
 import { Route as ApiMosaicDeepSplatRouteImport } from './routes/api/mosaic/deep/$'
 import { Route as ApiMosaicDss2SplatRouteImport } from './routes/api/mosaic/dss2/$'
 import { Route as ApiMosaicHipsSplatRouteImport } from './routes/api/mosaic/hips/$'
+import { Route as ApiMosaicPhotoNoirlabSplatRouteImport } from './routes/api/mosaic/photo/noirlab/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -227,6 +228,12 @@ const ApiMosaicHipsSplatRoute = ApiMosaicHipsSplatRouteImport.update({
   path: '/api/mosaic/hips/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMosaicPhotoNoirlabSplatRoute =
+  ApiMosaicPhotoNoirlabSplatRouteImport.update({
+    id: '/api/mosaic/photo/noirlab/$',
+    path: '/api/mosaic/photo/noirlab/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -265,6 +272,7 @@ export interface FileRoutesByFullPath {
   '/api/mosaic/deep/$': typeof ApiMosaicDeepSplatRoute
   '/api/mosaic/dss2/$': typeof ApiMosaicDss2SplatRoute
   '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
+  '/api/mosaic/photo/noirlab/$': typeof ApiMosaicPhotoNoirlabSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -302,6 +310,7 @@ export interface FileRoutesByTo {
   '/api/mosaic/deep/$': typeof ApiMosaicDeepSplatRoute
   '/api/mosaic/dss2/$': typeof ApiMosaicDss2SplatRoute
   '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
+  '/api/mosaic/photo/noirlab/$': typeof ApiMosaicPhotoNoirlabSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -341,6 +350,7 @@ export interface FileRoutesById {
   '/api/mosaic/deep/$': typeof ApiMosaicDeepSplatRoute
   '/api/mosaic/dss2/$': typeof ApiMosaicDss2SplatRoute
   '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
+  '/api/mosaic/photo/noirlab/$': typeof ApiMosaicPhotoNoirlabSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -381,6 +391,7 @@ export interface FileRouteTypes {
     | '/api/mosaic/deep/$'
     | '/api/mosaic/dss2/$'
     | '/api/mosaic/hips/$'
+    | '/api/mosaic/photo/noirlab/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -418,6 +429,7 @@ export interface FileRouteTypes {
     | '/api/mosaic/deep/$'
     | '/api/mosaic/dss2/$'
     | '/api/mosaic/hips/$'
+    | '/api/mosaic/photo/noirlab/$'
   id:
     | '__root__'
     | '/'
@@ -456,6 +468,7 @@ export interface FileRouteTypes {
     | '/api/mosaic/deep/$'
     | '/api/mosaic/dss2/$'
     | '/api/mosaic/hips/$'
+    | '/api/mosaic/photo/noirlab/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -487,6 +500,7 @@ export interface RootRouteChildren {
   ApiMosaicDeepSplatRoute: typeof ApiMosaicDeepSplatRoute
   ApiMosaicDss2SplatRoute: typeof ApiMosaicDss2SplatRoute
   ApiMosaicHipsSplatRoute: typeof ApiMosaicHipsSplatRoute
+  ApiMosaicPhotoNoirlabSplatRoute: typeof ApiMosaicPhotoNoirlabSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -743,6 +757,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMosaicHipsSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mosaic/photo/noirlab/$': {
+      id: '/api/mosaic/photo/noirlab/$'
+      path: '/api/mosaic/photo/noirlab/$'
+      fullPath: '/api/mosaic/photo/noirlab/$'
+      preLoaderRoute: typeof ApiMosaicPhotoNoirlabSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -801,6 +822,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMosaicDeepSplatRoute: ApiMosaicDeepSplatRoute,
   ApiMosaicDss2SplatRoute: ApiMosaicDss2SplatRoute,
   ApiMosaicHipsSplatRoute: ApiMosaicHipsSplatRoute,
+  ApiMosaicPhotoNoirlabSplatRoute: ApiMosaicPhotoNoirlabSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

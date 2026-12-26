@@ -1,4 +1,4 @@
-import type { DeepSlot } from "../domain/layer-plan";
+import { DEEP_SLOTS, type DeepSlot } from "../domain/layer-plan";
 import { hipsMirrors } from "../lib/hips-moc";
 import {
   canComputeTiles,
@@ -10,22 +10,24 @@ import {
 import { beginLocalTile } from "../lib/tile-activity";
 import { Recent } from "../sharpen/recent";
 import { tilePath } from "../sharpen/tile-grid";
-import type { SeamlessReply, SeamlessRequest } from "./seamless.worker";
+import type { PublishedTile, SeamlessReply, SeamlessRequest } from "./seamless.worker";
 
 /**
- * The deep images without any visible edge. Their published tiles are corrected
- * in the browser with the small files of scripts/deep-sky/seamless_catalog.py:
- * same colours and brightness on both sides of every outline, and a gradual
- * transparency towards the background.
+ * The deep images without any visible edge, laid over each other in the browser
+ * with the small files of scripts/deep-sky/seamless_catalog.py:
+ *   - the pictures of the space agencies and observatories, read from their own
+ *     servers and drawn at their exact place;
+ *   - the large surveys, whose published tiles are only corrected.
  */
 const ROOT_PATH = "/api/mosaic/deep";
 /** Coarser tiles would only be seen before the images begin to appear. */
 const FIRST_ORDER = 9;
-/** Order of the cells into which the correction files are divided. */
-const FILE_ORDER = 1;
-const MAX_WORKERS = 2;
+const MAX_WORKERS = 3;
 /** Finished tiles, about 100 KB each. */
 const KEPT_TILES = 120;
+
+/** Order of the cells into which the correction files are divided. */
+const FILE_ORDER = 2;
 
 const FILES = import.meta.glob<string>("../data/blend/*.bin", {
   query: "?url",
@@ -43,19 +45,42 @@ function fileUrl(name: string): string | null {
   return address ? new URL(address, window.location.href).href : null;
 }
 
+/** Corrections, and credits of the pictures, around a position, or null. */
+export function blendFile(
+  kind: "surveys" | "pictures",
+  order: number,
+  index: number,
+): string | null {
+  return fileUrl(`${kind}-${Math.floor(index / 4 ** (order - FILE_ORDER))}`);
+}
+
+/**
+ * Published tiles of the pictures. The server of NOIRLab does not let other
+ * sites read its images: ours forwards them.
+ */
+function photoRoots(): Record<string, string> {
+  return {
+    esahubble: "https://cdn.esahubble.org/archives/images/zoomable",
+    esawebb: "https://cdn.esawebb.org/archives/images/zoomable",
+    eso: "https://cdn.eso.org/images/zoomable",
+    noirlab: `${window.location.origin}/api/mosaic/photo/noirlab`,
+  };
+}
+
 export interface DeepSource {
-  url: string;
+  /** Published survey, or null for the pictures. */
+  url: string | null;
   label: string;
   maxOrder: number;
   credit: string;
 }
 
 export interface SeamlessSky {
-  urls: ReadonlyMap<DeepSlot, string>;
+  url: string;
   dispose(): void;
 }
 
-/** Null when the browser cannot compute tiles: the images are then shown as published. */
+/** Null when the browser cannot compute tiles. */
 export function createSeamlessSky(
   sources: ReadonlyMap<DeepSlot, DeepSource>,
   createWorker: () => Worker = () =>
@@ -67,56 +92,71 @@ export function createSeamlessSky(
   let pool: WorkerPool<SeamlessRequest, Extract<SeamlessReply, { tile: Blob | null }>> | null =
     null;
 
-  const tiles = new Recent<string, Blob | null>(KEPT_TILES);
-  const compute = (slot: DeepSlot, source: DeepSource, order: number, index: number) =>
-    tiles.get(`${slot}/${order}/${index}`, async () => {
-      const kind = slot.startsWith("euclid") ? "surveys" : "pictures";
-      const file = fileUrl(`${kind}-${Math.floor(index / 4 ** (order - FILE_ORDER))}`);
-      if (!file) return null;
-      pool ??= new WorkerPool(MAX_WORKERS, createWorker);
-      const { tile } = await pool.request(index, (id) => ({
-        id,
-        slot,
-        file,
-        sources: hipsMirrors(source.url).map((url) => `${url}/${tilePath(order, index, "png")}`),
-        order,
-        index,
-      }));
-      return tile;
+  const slots = DEEP_SLOTS.filter((slot) => sources.has(slot));
+  const finest = Math.max(...slots.map((slot) => sources.get(slot)!.maxOrder));
+  /** The published tile of each survey, or the one that contains the wanted one. */
+  const published = (order: number, index: number): PublishedTile[] =>
+    slots.flatMap((slot) => {
+      const { url, maxOrder } = sources.get(slot)!;
+      if (url === null) return [];
+      const depth = Math.max(0, order - maxOrder);
+      const path = tilePath(order - depth, Math.floor(index / 4 ** depth), "png");
+      return { slot, depth, sources: hipsMirrors(url).map((mirror) => `${mirror}/${path}`) };
     });
 
+  const tiles = new Recent<string, Blob | null>(KEPT_TILES);
+  const compute = (order: number, index: number) => {
+    const key = `${order}/${index}`;
+    return tiles.get(key, async () => {
+      const files = (["surveys", "pictures"] as const).flatMap(
+        (kind) => blendFile(kind, order, index) ?? [],
+      );
+      if (files.length === 0) return null;
+      pool ??= new WorkerPool(MAX_WORKERS, createWorker);
+      const { tile, complete } = await pool.request(index, (id) => ({
+        id,
+        slots,
+        files,
+        order,
+        index,
+        surveys: published(order, index),
+        photos: photoRoots(),
+      }));
+      // Shown as it is, but the missing image is asked again next time.
+      if (!complete) tiles.forget(key);
+      return tile;
+    });
+  };
+
   const release = interceptFetch(rootUrl, async (path, url) => {
-    const [name = "", ...rest] = path.split("/");
-    const slot = name as DeepSlot;
-    const source = sources.get(slot);
     const nothing = () => new Response(null, { status: 404 });
-    if (!source) return nothing();
-    const file = rest.join("/");
-    if (file === "properties") {
+    if (path === "properties") {
       return surveyProperties({
-        id: `deep-${slot}`,
-        title: source.label,
-        copyright: source.credit,
-        orders: [FIRST_ORDER, source.maxOrder],
+        id: "deep",
+        title: "Images ultra-détaillées",
+        copyright: slots.map((slot) => sources.get(slot)!.credit).join(" ; "),
+        orders: [FIRST_ORDER, finest],
         format: "webp",
       });
     }
-    const tile = parseTile(file);
-    if (!tile || tile.order < FIRST_ORDER || tile.order > source.maxOrder) return nothing();
+    const tile = parseTile(path);
+    if (!tile || tile.order < FIRST_ORDER || tile.order > finest) return nothing();
     const finished = beginLocalTile(url);
+    let visible = false;
     try {
-      const blob = await compute(slot, source, tile.order, tile.index);
+      const blob = await compute(tile.order, tile.index);
+      visible = blob !== null;
       return blob ? new Response(blob, { headers: { "Content-Type": blob.type } }) : nothing();
     } catch (error) {
       console.warn("[seamless-sky] tile unavailable", url, error);
       return nothing();
     } finally {
-      finished();
+      finished(visible);
     }
   });
 
   return {
-    urls: new Map([...sources.keys()].map((slot) => [slot, `${rootUrl}/${slot}`])),
+    url: rootUrl,
     dispose() {
       release();
       pool?.dispose();

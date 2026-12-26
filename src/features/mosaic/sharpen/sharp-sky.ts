@@ -8,6 +8,7 @@ import {
 import { beginLocalTile } from "../lib/tile-activity";
 import { Recent } from "./recent";
 import type { SharpenReply, SharpenRequest, TileRing } from "./sharpen.worker";
+import { starSurveysFor, type StarSurvey } from "./star-surveys";
 import { gridIndex, gridPosition, tilePath } from "./tile-grid";
 
 /**
@@ -27,7 +28,6 @@ const DETAIL_FOLDER = "sharp/";
 const PUBLISHED_ORDER = 9;
 export const SHARP_SKY_ORDER = 11;
 const MAX_WORKERS = 3;
-const PAN_STARRS_URL = "https://alasky.cds.unistra.fr/Pan-STARRS/DR1/color-i-r-g";
 /** Finished tiles, about 100 KB each. */
 const KEPT_TILES = 160;
 /** Published tiles shared by neighbouring plates, about 100 KB each. */
@@ -42,7 +42,7 @@ const FAILURES_BEFORE_PAUSE = 3;
 const PAUSE_MS = 60_000;
 
 const COPYRIGHT =
-  "Digitized Sky Survey - STScI/NASA, Colored & Healpixed by CDS ; Pan-STARRS1 Science Consortium";
+  "Digitized Sky Survey - STScI/NASA, Colored & Healpixed by CDS ; Pan-STARRS1 Science Consortium ; DESI Legacy Imaging Surveys ; DECaPS";
 const TITLE = "DSS2 affiné par Sky Map";
 
 export interface SharpSky {
@@ -90,37 +90,48 @@ export function createSharpSky(
       }
     })());
 
-  // Without Pan-STARRS, DSS2 alone is shown: do not wait for it every time.
-  let failures = 0;
-  let pausedUntil = 0;
+  // Without a star survey, DSS2 alone is shown: do not wait for it every time.
+  const troubles = new Map<string, { failures: number; pausedUntil: number }>();
   const downloads = new Recent<string, Blob | null>(KEPT_DOWNLOADS);
   /** A published tile, or null where the survey has none. */
-  const download = (survey: string, order: number, index: number) => {
-    const url = `${survey}/${tilePath(order, index, "jpg")}`;
+  const fetchTile = async (url: string): Promise<Blob | null> => {
+    const response = await networkFetch.call(window, url, {
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    });
+    if (response.status === 404 || response.status === 403) return null;
+    if (!response.ok) throw new Error(`Tuile indisponible (${response.status})`);
+    return response.blob();
+  };
+  const downloadDss2 = (order: number, index: number) => {
+    const url = `${dss2Url}/${tilePath(order, index, "jpg")}`;
+    return downloads.get(url, () => fetchTile(url));
+  };
+  const downloadStars = (survey: StarSurvey, order: number, index: number) => {
+    const url = `${survey.url}/${tilePath(order, index, survey.extension)}`;
     return downloads.get(url, async () => {
-      const optional = survey === PAN_STARRS_URL;
-      if (optional && Date.now() < pausedUntil) throw new Error("Pan-STARRS en pause");
+      const trouble = troubles.get(survey.url) ?? { failures: 0, pausedUntil: 0 };
+      troubles.set(survey.url, trouble);
+      if (Date.now() < trouble.pausedUntil) throw new Error(`${survey.name} en pause`);
       try {
-        const response = await networkFetch.call(window, url, {
-          signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-        });
-        const missing = response.status === 404 || response.status === 403;
-        if (!missing && !response.ok) throw new Error(`Tuile indisponible (${response.status})`);
-        const tile = missing ? null : await response.blob();
-        if (optional) failures = 0;
+        const tile = await fetchTile(url);
+        trouble.failures = 0;
         return tile;
       } catch (error) {
-        if (optional && (failures += 1) >= FAILURES_BEFORE_PAUSE) {
-          failures = 0;
-          pausedUntil = Date.now() + PAUSE_MS;
+        trouble.failures += 1;
+        if (trouble.failures >= FAILURES_BEFORE_PAUSE) {
+          trouble.failures = 0;
+          trouble.pausedUntil = Date.now() + PAUSE_MS;
         }
         throw error;
       }
     });
   };
 
-  const downloadRing = async (survey: string, index: number): Promise<TileRing | null> => {
-    const centre = await download(survey, PUBLISHED_ORDER, index);
+  const downloadRing = async (
+    download: (order: number, index: number) => Promise<Blob | null>,
+    index: number,
+  ): Promise<TileRing | null> => {
+    const centre = await download(PUBLISHED_ORDER, index);
     if (!centre) return null;
     const { face, x, y } = gridPosition(PUBLISHED_ORDER, index);
     return Promise.all(
@@ -128,21 +139,32 @@ export function createSharpSky(
         [-1, 0, 1].map((dy) => {
           if (dx === 0 && dy === 0) return centre;
           const neighbour = gridIndex(PUBLISHED_ORDER, { face, x: x + dx, y: y + dy });
-          return neighbour === null
-            ? null
-            : download(survey, PUBLISHED_ORDER, neighbour).catch(() => null);
+          return neighbour === null ? null : download(PUBLISHED_ORDER, neighbour).catch(() => null);
         }),
       ),
     );
   };
 
-  const downloadPlate = async (plate: number) => {
-    const [dss2, panStarrs] = await Promise.all([
-      downloadRing(dss2Url, plate),
-      downloadRing(PAN_STARRS_URL, plate).catch(() => null),
+  /** The star survey used for a plate, null where there is none. */
+  const surveyOf = async (plate: number): Promise<StarSurvey | null> => {
+    for (const survey of starSurveysFor(PUBLISHED_ORDER, plate)) {
+      const tile = await downloadStars(survey, PUBLISHED_ORDER, plate).catch(() => null);
+      if (tile) return survey;
+    }
+    return null;
+  };
+
+  const downloadPlate = async (plate: number, survey: StarSurvey | null) => {
+    const [dss2, stars] = await Promise.all([
+      downloadRing(downloadDss2, plate),
+      survey
+        ? downloadRing((order, index) => downloadStars(survey, order, index), plate).catch(
+            () => null,
+          )
+        : null,
     ]);
     if (!dss2) throw new Error("Tuile DSS2 absente");
-    return { dss2, panStarrs };
+    return { dss2, stars };
   };
 
   /** Plates known by the workers, least recently used first. */
@@ -158,26 +180,29 @@ export function createSharpSky(
   };
 
   /** Pan-STARRS has holes at its finest order: the order above fills them. */
-  const downloadDetail = async (order: number, index: number) => {
-    const detail = await download(PAN_STARRS_URL, order, index);
+  const downloadDetail = async (survey: StarSurvey | null, order: number, index: number) => {
+    if (!survey) return { detail: null, quarter: null };
+    const detail = await downloadStars(survey, order, index);
     if (detail) return { detail, quarter: null };
     const { x, y } = gridPosition(order, index);
     return {
-      detail: await download(PAN_STARRS_URL, order - 1, Math.floor(index / 4)),
+      detail: await downloadStars(survey, order - 1, Math.floor(index / 4)),
       quarter: { row: x % 2, column: y % 2 },
     };
   };
 
   const align = async (index: number): Promise<Blob> => {
-    const reference = download(PAN_STARRS_URL, PUBLISHED_ORDER, index).catch(() => null);
-    const dss2 = await download(dss2Url, PUBLISHED_ORDER, index);
+    const reference = surveyOf(index)
+      .then((survey) => (survey ? downloadStars(survey, PUBLISHED_ORDER, index) : null))
+      .catch(() => null);
+    const dss2 = await downloadDss2(PUBLISHED_ORDER, index);
     if (!dss2) throw new Error("Tuile DSS2 absente");
-    const panStarrs = await Promise.race([
+    const stars = await Promise.race([
       reference,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), ALIGNMENT_PATIENCE_MS)),
     ]);
-    if (!panStarrs) return dss2;
-    return request(index, (id) => ({ kind: "align", id, dss2, panStarrs })).catch(() => dss2);
+    if (!stars) return dss2;
+    return request(index, (id) => ({ kind: "align", id, dss2, stars })).catch(() => dss2);
   };
 
   const tiles = new Recent<string, Blob>(KEPT_TILES);
@@ -187,9 +212,10 @@ export function createSharpSky(
       const levels = order - PUBLISHED_ORDER;
       const parts = 2 ** levels;
       const plate = Math.floor(index / 4 ** levels);
+      const survey = await surveyOf(plate);
       const [source, rings] = await Promise.all([
-        downloadDetail(order, index).catch(() => ({ detail: null, quarter: null })),
-        downloadPlate(plate),
+        downloadDetail(survey, order, index).catch(() => ({ detail: null, quarter: null })),
+        downloadPlate(plate, survey),
         sendHalos(),
       ]);
       const { x, y } = gridPosition(order, index);
@@ -212,15 +238,17 @@ export function createSharpSky(
 
   const answerTile = async (url: string, order: number, index: number): Promise<Response> => {
     const finished = beginLocalTile(url);
+    let visible = false;
     try {
       const blob = await compute(order, index);
+      visible = true;
       return new Response(blob, { headers: { "Content-Type": blob.type } });
     } catch (error) {
       console.warn("[sharp-sky] tile unavailable", url, error);
       // Aladin keeps showing the DSS2 tile above.
       return new Response(null, { status: 404 });
     } finally {
-      finished();
+      finished(visible);
     }
   };
 

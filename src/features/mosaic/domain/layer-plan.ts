@@ -10,23 +10,38 @@ import type { SkyMoc } from "./moc";
  */
 /** Bottom to top: the sharpest image wins where several exist. */
 export const DEEP_SLOTS = [
+  "rubin",
+  "ground",
   "euclid-q1",
   "euclid-dr1",
-  "hubble",
+  "euclid-south",
+  "euclid-north",
+  "euclid-bulge",
   "phat",
   "cosmos-web",
-  "webb",
+  "space",
 ] as const;
 export type DeepSlot = (typeof DEEP_SLOTS)[number];
 
+/** Made of pictures placed one by one, which no survey publishes together. */
+export type PictureSlot = Extract<DeepSlot, "ground" | "space">;
+export const isPictureSlot = (slot: string): slot is PictureSlot =>
+  slot === "ground" || slot === "space";
+
+/**
+ * "deep" is all the deep images already laid over each other. One layer each
+ * would let the background through several times during a fade, and draw their
+ * outlines. It is only the case in browsers that cannot do better.
+ */
 export type LayerSlot =
-  "dss2" | "dss2-sharp" | DeepSlot | "sky-map" | "sky-map-standard" | "sky-map-deep";
+  "dss2" | "dss2-sharp" | DeepSlot | "deep" | "sky-map" | "sky-map-standard" | "sky-map-deep";
 
 /** Bottom to top. JPEG surveys are opaque, so they can only be backgrounds. */
 export const LAYER_ORDER: readonly LayerSlot[] = [
   "dss2",
   "dss2-sharp",
   ...DEEP_SLOTS,
+  "deep",
   "sky-map",
   "sky-map-standard",
   "sky-map-deep",
@@ -49,7 +64,7 @@ export const REFINEMENT_FADE: FadeRange = { from: 6, to: 3 };
 
 const FADES: ReadonlyMap<LayerSlot, FadeRange> = new Map<LayerSlot, FadeRange>([
   ["dss2-sharp", SHARP_FADE],
-  ...DEEP_SLOTS.map((slot) => [slot, DEEP_FADE] as const),
+  ...[...DEEP_SLOTS, "deep" as const].map((slot) => [slot, DEEP_FADE] as const),
   ...SKY_MAP_REFINEMENT_SLOTS.map((slot) => [slot, REFINEMENT_FADE] as const),
 ]);
 
@@ -82,7 +97,14 @@ export interface LayerPlanInput {
   refinements: ReadonlySet<LayerSlot>;
 }
 
-export function planLayers(input: LayerPlanInput): LayerSlot[] {
+export interface LayerPlan {
+  /** Bottom to top. */
+  layers: LayerSlot[];
+  /** Deep images on screen, alone or in the layer "deep". */
+  deepImages: DeepSlot[];
+}
+
+export function planLayers(input: LayerPlanInput): LayerPlan {
   const { view, coverage, current, unavailable } = input;
   const usable = (slot: LayerSlot) => !unavailable.has(slot);
   const within = (slot: LayerSlot, value: number, limit: number) =>
@@ -97,10 +119,15 @@ export function planLayers(input: LayerPlanInput): LayerSlot[] {
   const wanted = new Set<LayerSlot>();
   if (usable("dss2")) wanted.add("dss2");
   const scale = view.pixelScaleArcsec;
+  const deepImages: DeepSlot[] = [];
   let hidden = false;
   for (const slot of input.deepImagesVisible ? [...DEEP_SLOTS].reverse() : []) {
-    if (hidden || !usable(slot) || !within(slot, scale, DEEP_FADE.from) || !touches(slot)) continue;
-    wanted.add(slot);
+    const layer = usable("deep") ? "deep" : slot;
+    if (hidden || !usable(layer) || !within(layer, scale, DEEP_FADE.from) || !touches(slot)) {
+      continue;
+    }
+    wanted.add(layer);
+    deepImages.unshift(slot);
     // Nothing underneath would be seen: do not download it.
     hidden = scale <= DEEP_FADE.to && extent(input.interiors, slot) === "full";
   }
@@ -126,7 +153,7 @@ export function planLayers(input: LayerPlanInput): LayerSlot[] {
       }
     }
   }
-  return LAYER_ORDER.filter((slot) => wanted.has(slot));
+  return { layers: LAYER_ORDER.filter((slot) => wanted.has(slot)), deepImages };
 }
 
 /** Loaded slightly before the zoom level at which deep images appear. */

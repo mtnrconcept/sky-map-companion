@@ -1,4 +1,5 @@
 import {
+  DEEP_FADE,
   deepSkyNeeded,
   LAYER_ORDER,
   OPAQUE_SLOTS,
@@ -30,6 +31,7 @@ export interface SurveySource {
 }
 
 export interface SkyViewSnapshot {
+  /** Each deep image on screen is listed, even when they share one layer. */
   layers: ReadonlyMap<LayerSlot, ImageLayerState>;
   unavailable: ReadonlySet<LayerSlot>;
   missingFootprints: ReadonlySet<LayerSlot>;
@@ -41,6 +43,8 @@ export interface SkyViewControllerOptions {
   initial: { slot: LayerSlot; source: SurveySource };
   loadDeepSky: () => Promise<Record<"coverage" | "interiors", ReadonlyMap<DeepSlot, SkyMoc>>>;
   onChange: (snapshot: SkyViewSnapshot) => void;
+  /** Called when the view has changed, with null while deep images cannot show. */
+  onView?: (view: SkyView | null) => void;
   /** Called after image layers changed, e.g. to keep a comparison on top. */
   onStackChange?: () => void;
 }
@@ -97,13 +101,18 @@ export function createSkyViewController(
   let sharpeningVisible = true;
   let deepSkyRequested = false;
   let interiors: ReadonlyMap<LayerSlot, SkyMoc> = new Map();
+  let deepImages: readonly DeepSlot[] = [];
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
   let lastUpdate = Number.NEGATIVE_INFINITY;
 
   const publish = () => {
     if (lifetime.signal.aborted) return;
     options.onChange({
-      layers: stack.states(),
+      layers: new Map(
+        [...stack.states()].flatMap(([slot, state]): [LayerSlot, ImageLayerState][] =>
+          slot === "deep" ? deepImages.map((image) => [image, state]) : [[slot, state]],
+        ),
+      ),
       unavailable: new Set(unavailable),
       missingFootprints: new Set(missingFootprints),
     });
@@ -180,6 +189,7 @@ export function createSkyViewController(
     const view = readSkyView(aladin);
     if (!view) return;
     if (deepSkyNeeded(view)) loadDeepSky();
+    options.onView?.(deepImagesVisible && view.pixelScaleArcsec < DEEP_FADE.from ? view : null);
     const absent = LAYER_ORDER.filter((slot) => !sources.has(slot));
     const plan = planLayers({
       view,
@@ -192,13 +202,16 @@ export function createSkyViewController(
       sharpeningVisible,
       refinements,
     });
+    const sameImages = plan.deepImages.join() === deepImages.join();
+    deepImages = plan.deepImages;
     stack.set(
-      plan.map((slot): ImageLayerSpec<LayerSlot> => {
+      plan.layers.map((slot): ImageLayerSpec<LayerSlot> => {
         const { url, label } = sources.get(slot)!;
         const mirror = hipsMirrors(url)[triedMirrors.get(slot) ?? 0] ?? url;
         return { slot, url: mirror, label, opaque: OPAQUE_SLOTS.has(slot) };
       }),
     );
+    if (!sameImages) publish();
   };
 
   function requestUpdate() {
