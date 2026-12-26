@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseTile } from "../lib/local-survey";
 import { createSharpSky, type SharpSky } from "./sharp-sky";
+import { DECAPS, DESI, PAN_STARRS, starSurveysFor } from "./star-surveys";
 import type { SharpenReply, SharpenRequest } from "./sharpen.worker";
 
 const DSS2 = "https://mirror.example/dss2";
@@ -141,6 +142,35 @@ describe("local sharpened survey", () => {
     ).toBe(true);
   });
 
+  it("sharpens the southern sky with the surveys that cover it", async () => {
+    const SOUTH = "Norder11/Dir35160000/Npix35160063.webp";
+    open();
+    expect((await getDetail(SOUTH)).status).toBe(200);
+    const asked = network.mock.calls.map(([url]) => url).filter((url) => !url.startsWith(DSS2));
+    expect(asked.length).toBeGreaterThan(1);
+    for (const url of asked) expect(url).toMatch(/DESI-Legacy-Surveys_DR11.*\.png$/);
+  });
+
+  it("takes the Milky Way of the south from the survey that observed it", async () => {
+    network.mockImplementation(async (url) =>
+      url.includes("DESI") ? new Response(null, { status: 404 }) : new Response("tile"),
+    );
+    open();
+    const plate = 2_720_128;
+    const tile = 16 * plate + 5;
+    const path = `Norder11/Dir${Math.floor(tile / 10_000) * 10_000}/Npix${tile}.webp`;
+    expect((await getDetail(path)).status).toBe(200);
+    expect(sent()[0]).toMatchObject({ kind: "plate", plate, stars: { length: 9 } });
+    const urls = network.mock.calls.map(([url]) => url);
+    expect(urls.some((url) => url.includes("DECaPS") && url.includes("Norder11"))).toBe(true);
+    expect(urls.some((url) => url.includes("Pan-STARRS"))).toBe(false);
+  });
+
+  it("changes survey at the limit seen from Hawaii", () => {
+    expect(starSurveysFor(9, 111_616)).toEqual([PAN_STARRS]);
+    expect(starSurveysFor(9, 1_054_059)).toEqual([DESI, DECAPS]);
+  });
+
   it("shows DSS2 alone when Pan-STARRS is down, and stops asking for it", async () => {
     network.mockImplementation(async (url) => {
       if (url.includes("Pan-STARRS")) throw new TypeError("offline");
@@ -148,9 +178,10 @@ describe("local sharpened survey", () => {
     });
     open();
     expect((await getDetail(N11)).status).toBe(200);
-    expect(sent()[0]).toMatchObject({ kind: "plate", panStarrs: null });
+    expect(sent()[0]).toMatchObject({ kind: "plate", stars: null });
     expect(sent()[1]).toMatchObject({ kind: "tile", detail: null });
     await getDetail("Norder11/Dir23400000/Npix23402888.webp");
+    await getDetail("Norder11/Dir23400000/Npix23402887.webp");
     const failed = network.mock.calls.filter(([url]) => url.includes("Pan-STARRS")).length;
     await getDetail("Norder11/Dir23400000/Npix23400000.webp");
     expect(network.mock.calls.filter(([url]) => url.includes("Pan-STARRS"))).toHaveLength(failed);

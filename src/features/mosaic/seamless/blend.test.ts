@@ -1,64 +1,52 @@
 import { describe, expect, it } from "vitest";
+import {
+  alphaAt,
+  alphaOver,
+  emptyCanvas,
+  layOver,
+  toPixels,
+  visibleOnly,
+  widenGaps,
+  type Pixels,
+  type Place,
+} from "./blend";
 import type { Blend } from "./blend-file";
-import { alphaOver, blendTile, type Pixels } from "./blend";
-import { frameOf, meshInFrame, spread, tileMesh } from "./frame";
+import { directionOf, frameOf, meshInFrame, spread, tileMesh } from "./frame";
 
-const SIZE = 128;
-const ORDER = 11;
-const TILE = 29584199;
+const SIZE = 64;
 const FRAME = frameOf(270.919, -24.373, 0.07);
-const mesh = tileMesh(ORDER, TILE);
-
-const plane = (columns: number, rows: number, value: (x: number, y: number) => number) =>
-  Float32Array.from({ length: columns * rows }, (_, i) =>
-    value((i % columns) / (columns - 1), Math.floor(i / columns) / (rows - 1)),
-  );
+const mesh = tileMesh(11, 29584199);
 
 /** Six constant planes: the correction, then the level of the picture. */
-const piece = (shapes: number[], correction: number, level: number) => ({
-  shapes: [shapes],
-  box: [-1, -1, 1, 1] as const,
+const blendOf = (correction: number, level: number, opacity = 1): Blend => ({
+  slot: "space",
+  frame: FRAME,
+  alpha: { columns: 2, rows: 2, values: new Float32Array(4).fill(opacity) },
+  box: [-1, -1, 1, 1],
   grid: {
     columns: 2,
     rows: 2,
     values: Float32Array.from({ length: 24 }, (_, i) => (i < 12 ? correction : level)),
   },
+  picture: null,
 });
 
-const blendOf = (parts: Partial<Blend>): Blend => ({
-  slot: "hubble",
-  frame: FRAME,
-  alpha: { columns: 2, rows: 2, values: plane(2, 2, () => 1) },
-  shapes: [],
-  bands: [],
-  pieces: [piece([], 0, 100)],
-  ...parts,
-});
-
-const picture = (value: (x: number, y: number) => number | null): Pixels => {
-  const nodes = meshInFrame(mesh, FRAME)!;
-  const [x, y] = [spread(nodes.x, SIZE), spread(nodes.y, SIZE)];
-  const pixels = new Uint8ClampedArray(SIZE * SIZE * 4);
-  for (let i = 0; i < x.length; i += 1) {
-    const light = value(x[i]!, y[i]!);
-    if (light !== null) pixels.set([light, light, light, 255], 4 * i);
-  }
+const uniform = (light: number, opacity = 255): Pixels => {
+  const pixels = new Uint8ClampedArray(4 * SIZE * SIZE).fill(light);
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = opacity;
   return pixels;
 };
 
-/** Position of the middle of the tile in the frame. */
-const middle = (() => {
-  const { x, y } = meshInFrame(mesh, FRAME)!;
-  return { x: x[144]!, y: y[144]! };
-})();
+const draw = (...layers: [Blend, Pixels][]) => {
+  const canvas = emptyCanvas(SIZE);
+  for (const [blend, pixels] of layers) {
+    layOver(canvas, pixels, blend, alphaOver(blend, mesh, SIZE)!);
+  }
+  return toPixels(canvas);
+};
 
 describe("position of the pixels", () => {
   it("agrees with astropy, which wrote the corrections", () => {
-    const at = (order: number, index: number, frame: typeof FRAME, row: number, column: number) => {
-      const nodes = meshInFrame(tileMesh(order, index), frame)!;
-      const i = row * 512 + column;
-      return [spread(nodes.x, 512)[i]!, spread(nodes.y, 512)[i]!];
-    };
     const REFERENCE: [number, number, [number, number, number], number, number, number, number][] =
       [
         [11, 29584199, [270.919, -24.373, 0.07], 0, 0, 0.0501165, -0.0759754],
@@ -67,124 +55,72 @@ describe("position of the pixels", () => {
         [13, 542225961, [84.64, -69.105, 0.17], 37, 400, 0.1033353, 0.0395009],
       ];
     for (const [order, index, frame, row, column, x, y] of REFERENCE) {
-      const [foundX, foundY] = at(order, index, frameOf(...frame), row, column);
+      const nodes = meshInFrame(tileMesh(order, index), frameOf(...frame))!;
+      const i = row * 512 + column;
       // A pixel is about 0.0008 of these frames.
-      expect(foundX).toBeCloseTo(x, 5);
-      expect(foundY).toBeCloseTo(y, 5);
+      expect(spread(nodes.x, 512)[i]!).toBeCloseTo(x, 5);
+      expect(spread(nodes.y, 512)[i]!).toBeCloseTo(y, 5);
     }
   });
 
   it("ignores tiles elsewhere in the sky", () => {
     expect(meshInFrame(mesh, frameOf(90, 24, 0.07))).toBeNull();
-    expect(meshInFrame(mesh, frameOf(272, -24.373, 0.07))).toBeNull();
-    expect(alphaOver(blendOf({ frame: frameOf(272, -24.373, 0.07) }), mesh, SIZE)).toBeNull();
+    const elsewhere = { ...blendOf(0, 100), frame: frameOf(272, -24.373, 0.07) };
+    expect(alphaOver(elsewhere, mesh, SIZE)).toBeNull();
+    expect(alphaAt(blendOf(0, 100), directionOf(270.919, -24.373))).toBe(1);
+    expect(alphaAt(blendOf(0, 100), directionOf(272, -24.373))).toBe(0);
   });
 });
 
-describe("blended tile", () => {
-  it("shows no trace of an outline between two pictures", () => {
-    // Two pictures of the same sky, one twice as bright, resampled at the border.
-    const shape = Float64Array.from([
-      ...[middle.x, middle.y - 3],
-      ...[middle.x + 3, middle.y - 3],
-      ...[middle.x + 3, middle.y + 3],
-      ...[middle.x, middle.y + 3],
-    ]);
-    const pixels = picture((x) => (Math.abs(x - middle.x) < 0.004 ? 95 : x > middle.x ? 160 : 60));
-    const blend = blendOf({
-      shapes: [shape],
-      bands: [0.004],
-      pieces: [piece([], 40, 60), piece([0], -60, 160)],
+describe("superposed pictures", () => {
+  it("brings two pictures with different colours to the same level", () => {
+    const [dark, bright] = [blendOf(40, 60), blendOf(-60, 160)];
+    expect(draw([dark, uniform(60)])[0]).toBe(100);
+    expect(draw([bright, uniform(160)])[0]).toBe(100);
+  });
+
+  it("mixes a picture with the one underneath according to its opacity", () => {
+    const [red, , , alpha] = draw(
+      [blendOf(0, 50), uniform(50)],
+      [blendOf(0, 150, 0.25), uniform(150)],
+    );
+    expect(red).toBe(75);
+    expect(alpha).toBe(255);
+  });
+
+  it("keeps the colour of a half transparent picture", () => {
+    const [red, , , alpha] = draw([blendOf(0, 80, 0.5), uniform(80)]);
+    expect(red).toBe(80);
+    expect(alpha).toBeCloseTo(127.5, -0.5);
+  });
+
+  it("fills a narrow gap with the level of its surroundings", () => {
+    const [red, , , alpha] = draw([blendOf(20, 100), uniform(0, 0)]);
+    expect(red).toBe(120);
+    expect(alpha).toBe(255);
+  });
+
+  it("does not download what is entirely hidden", () => {
+    const layer = (name: string, opacity: number) => ({
+      name,
+      place: { alpha: new Float32Array(9).fill(opacity) } as unknown as Place,
     });
-    const result = blendTile(pixels, SIZE, mesh, [blend])!;
-    let [lowest, highest] = [255, 0];
-    // The clean pixel may lie in the next tile along its border.
-    for (let row = 8; row < SIZE - 8; row += 1) {
-      for (let column = 8; column < SIZE - 8; column += 1) {
-        const value = result[4 * (row * SIZE + column)]!;
-        lowest = Math.min(lowest, value);
-        highest = Math.max(highest, value);
-      }
-    }
-    expect([lowest, highest]).toEqual([100, 100]);
+    const names = (...layers: ReturnType<typeof layer>[]) =>
+      visibleOnly(layers).map(({ name }) => name);
+    expect(names(layer("a", 1), layer("b", 1), layer("c", 0.4))).toEqual(["b", "c"]);
+    expect(names(layer("a", 1), layer("b", 0.9))).toEqual(["a", "b"]);
+    expect(names(layer("a", 1), layer("b", 0))).toEqual(["a"]);
+    expect(names()).toEqual([]);
   });
 
-  it("spreads what remains of a step as a gradual slope", () => {
-    const shape = Float64Array.from([
-      ...[middle.x, middle.y - 3],
-      ...[middle.x + 3, middle.y - 3],
-      ...[middle.x + 3, middle.y + 3],
-      ...[middle.x, middle.y + 3],
-    ]);
-    // The grids, too coarse here, leave a step of 24 between both pictures.
-    const blend = blendOf({
-      shapes: [shape],
-      bands: [0],
-      pieces: [piece([], 0, 100), piece([0], 0, 124)],
-    });
-    const pixels = picture((x) => (x > middle.x ? 124 : 100));
-    const result = blendTile(pixels, SIZE, mesh, [blend])!;
-    let steepest = 0;
-    for (let row = 4; row < SIZE - 4; row += 1) {
-      for (let column = 4; column < SIZE - 4; column += 1) {
-        const i = row * SIZE + column;
-        for (const next of [i + 1, i + SIZE]) {
-          steepest = Math.max(steepest, Math.abs(result[4 * i]! - result[4 * next]!));
-        }
-      }
-    }
-    expect(steepest).toBeLessThanOrEqual(3);
-    // Far from the outline, nothing changes.
-    const values = [0, SIZE - 1, SIZE * (SIZE - 1), SIZE * SIZE - 1].map((i) => result[4 * i]!);
-    expect(Math.min(...values)).toBe(100);
-    expect(Math.max(...values)).toBe(124);
-  });
-
-  it("fades towards the background", () => {
-    const blend = blendOf({ alpha: { columns: 2, rows: 2, values: plane(2, 2, (x) => x) } });
-    const result = blendTile(
-      picture(() => 100),
-      SIZE,
-      mesh,
-      [blend],
-    )!;
-    const nodes = meshInFrame(mesh, FRAME)!;
-    const x = spread(nodes.x, SIZE);
-    for (const i of [0, 500, 9_000, SIZE * SIZE - 1]) {
-      expect(result[4 * i + 3]!).toBeCloseTo(((x[i]! + 1) / 2) * 255, -0.5);
-    }
-  });
-
-  it("fills a narrow gap with the level of its sides", () => {
-    const result = blendTile(
-      picture((x) => (Math.abs(x - middle.x) < 0.01 ? null : 100)),
-      SIZE,
-      mesh,
-      [blendOf({ pieces: [piece([], 20, 100)] })],
-    )!;
-    for (let i = 0; i < SIZE * SIZE; i += 1) {
-      expect(result[4 * i]).toBe(120);
-      expect(result[4 * i + 3]).toBe(255);
-    }
-  });
-
-  it("is absent where no picture shows", () => {
-    const hidden = blendOf({ alpha: { columns: 2, rows: 2, values: plane(2, 2, () => 0) } });
-    expect(
-      blendTile(
-        picture(() => 100),
-        SIZE,
-        mesh,
-        [hidden],
-      ),
-    ).toBeNull();
-    expect(
-      blendTile(
-        picture(() => 100),
-        SIZE,
-        mesh,
-        [],
-      ),
-    ).toBeNull();
+  it("removes the pixels mixed with black around a gap", () => {
+    const pixels = uniform(100);
+    const gap = 30 * SIZE + 30;
+    pixels[4 * gap + 3] = 0;
+    widenGaps(pixels, SIZE);
+    const transparent = Array.from({ length: SIZE * SIZE }, (_, i) => pixels[4 * i + 3]).filter(
+      (value) => value === 0,
+    );
+    expect(transparent).toHaveLength(25);
   });
 });

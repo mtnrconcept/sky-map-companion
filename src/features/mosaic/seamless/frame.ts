@@ -1,6 +1,6 @@
 import * as healpix from "@hscmap/healpix";
 
-type Vector = readonly [number, number, number];
+export type Vector = readonly [number, number, number];
 
 /** A square of the sky seen on its tangent plane, from -1 to 1. */
 export interface Frame {
@@ -32,6 +32,22 @@ export function frameOf(raDeg: number, decDeg: number, halfDeg: number): Frame {
   return { centre, east, north, half: halfDeg * RADIAN };
 }
 
+/** Unit vector towards a position given in degrees. */
+export function directionOf(raDeg: number, decDeg: number): Vector {
+  const [ra, dec] = [raDeg * RADIAN, decDeg * RADIAN];
+  return [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)];
+}
+
+/** Place of a direction in a frame, or null behind it. */
+export function placeInFrame(direction: Vector, frame: Frame): [number, number] | null {
+  const depth = dot(direction, frame.centre);
+  if (depth < 0.1) return null;
+  return [
+    dot(direction, frame.east) / (depth * frame.half),
+    dot(direction, frame.north) / (depth * frame.half),
+  ];
+}
+
 const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 export interface TileMesh {
@@ -61,10 +77,9 @@ export function meshInFrame({ nodes }: TileMesh, frame: Frame): MeshInFrame | nu
   const x = new Float64Array(nodes.length);
   const y = new Float64Array(nodes.length);
   for (let i = 0; i < nodes.length; i += 1) {
-    const depth = dot(nodes[i]!, frame.centre);
-    if (depth < 0.1) return null;
-    x[i] = dot(nodes[i]!, frame.east) / (depth * frame.half);
-    y[i] = dot(nodes[i]!, frame.north) / (depth * frame.half);
+    const place = placeInFrame(nodes[i]!, frame);
+    if (!place) return null;
+    [x[i], y[i]] = place;
   }
   const outside = (values: Float64Array) =>
     values.every((value) => value < -1) || values.every((value) => value > 1);

@@ -25,6 +25,7 @@ export type Planes = readonly [Float32Array, Float32Array, Float32Array];
 const BACKGROUND_BLOCK = 4;
 const NOISE_BLOCK = 16;
 const ENCLOSURE_FLOOR = 120;
+const DARKEST_RELIEF = 0.3;
 
 export interface Plate {
   /** DSS2 at its exact place. */
@@ -39,8 +40,11 @@ export interface Plate {
   blurred: Float32Array;
   /** 1 where Pan-STARRS is unusable. */
   defects: Float32Array;
-  /** Tones of the nebula seen by Pan-STARRS, only where they are needed. */
-  tone?: { base: Float32Array; fine: Float32Array };
+  /**
+   * Tones of the nebula seen by Pan-STARRS, only where they are needed, and how
+   * far its finest details can be trusted.
+   */
+  tone?: { base: Float32Array; fine: Float32Array; trust: Float32Array };
 }
 
 const clamp01 = (value: number) => (value < 0 ? 0 : value > 1 ? 1 : value);
@@ -90,9 +94,48 @@ function reliefLight([red, green, blue]: Planes): Float32Array {
   for (let i = 0; i < result.length; i += 1) {
     const sum = red[i]! + Math.min(green[i]!, Math.max(red[i]!, blue[i]!)) + blue[i]!;
     // Its black patches are mostly a sky level subtracted twice: never quite black.
-    result[i] = Math.hypot(Math.asinh(sum / 90) / Math.asinh(255 / 30), 0.3);
+    result[i] = Math.hypot(Math.asinh(sum / 90) / Math.asinh(255 / 30), DARKEST_RELIEF);
   }
   return result;
+}
+
+/**
+ * 1 where the relief of Pan-STARRS is that of the sky, 0 around its defects: the
+ * pierced cores of its bright stars, and patches without data or of a pure colour.
+ */
+function reliefTrust([red, green, blue]: Planes, size: number): Float32Array {
+  const lowest = red.map((value, i) => Math.min(value, green[i]!, blue[i]!));
+  const around = gaussian(lowest, size, 3);
+  const defects = lowest.map((low, i) => {
+    const others = Math.max(red[i]!, blue[i]!);
+    const empty = Math.max(others, green[i]!) < 4;
+    const pierced = low < 20 && around[i]! > 50;
+    return empty || pierced || green[i]! - others > 40 ? 1 : 0;
+  });
+  const near = gaussian(dilate(defects, size, 2), size, 1);
+  for (let i = 0; i < near.length; i += 1) near[i] = 1 - clamp01(1.2 * near[i]!);
+  return near;
+}
+
+/** Replaces what cannot be trusted by what surrounds it, from nearby if possible. */
+function fillDefects(relief: Float32Array, trust: Float32Array, size: number): Float32Array {
+  const known = relief.map((value, i) => value * trust[i]!);
+  const filled = known.slice();
+  const missing = trust.map((value) => 1 - value);
+  for (const reach of [2, 8, 32]) {
+    const light = gaussian(known, size, reach);
+    const weight = gaussian(trust, size, reach);
+    for (let i = 0; i < filled.length; i += 1) {
+      const share = missing[i]! * clamp01(4 * weight[i]!);
+      if (share === 0) continue;
+      filled[i] = filled[i]! + (share * light[i]!) / weight[i]!;
+      missing[i] = missing[i]! - share;
+    }
+  }
+  for (let i = 0; i < filled.length; i += 1) {
+    filled[i] = filled[i]! + missing[i]! * DARKEST_RELIEF;
+  }
+  return filled;
 }
 
 /** Colours of the nebulae of DSS2, from the darkest to the brightest. */
@@ -169,13 +212,14 @@ export function preparePlate(published: Planes, panStarrs: Planes, withTone = fa
 
   let tone: Plate["tone"];
   if (withTone) {
-    const relief = reliefLight(panStarrs);
+    const trust = reliefTrust(panStarrs, size);
+    const relief = fillDefects(reliefLight(panStarrs), trust, size);
     const fineRelief = gaussian(relief, size, 2.5);
     const base = gaussian(relief, size, 10);
     for (let i = 0; i < base.length; i += 1) {
       base[i] = 0.2 + 0.34 * base[i]! + 0.24 * fineRelief[i]!;
     }
-    tone = { base, fine: fineRelief };
+    tone = { base, fine: fineRelief, trust };
   }
 
   return {
@@ -320,7 +364,14 @@ export function sharpenTile(
   const relief = gaussian(detailLight, size, 0.5 * zoom);
   const nebula =
     halo && plate.tone
-      ? { base: cut(plate.tone.base), fine: cut(plate.tone.fine), light: reliefLight(detail) }
+      ? {
+          base: cut(plate.tone.base),
+          fine: cut(plate.tone.fine),
+          trust: cut(plate.tone.trust),
+          light: reliefLight(detail),
+          // Star cores just filled, and the glow around them.
+          cores: gaussian(dilate(holes, size, 3 * zoom), size, 0.7 * zoom),
+        }
       : null;
 
   for (let i = 0; i < size * size; i += 1) {
@@ -329,8 +380,13 @@ export function sharpenTile(
     const green = Math.max(0, detail[1][i]! - levelHere[1][i]!);
     const blue = Math.max(0, detail[2][i]! - levelHere[2][i]!);
     const star = (red + green + blue) / 3;
-    // No star is green: this is a defect of Pan-STARRS.
-    const greenish = clamp01(((green - Math.max(red, blue)) / Math.max(star, 1)) * 3 - 0.3);
+    // No star is green: this is a defect of Pan-STARRS. Above a red sky, a white
+    // core may look green once the sky is subtracted: it must have been so before.
+    const excessGreen = Math.min(
+      green - Math.max(red, blue),
+      detail[1][i]! - Math.max(detail[0][i]!, detail[2][i]!),
+    );
+    const greenish = clamp01((excessGreen / Math.max(star, 1)) * 3 - 0.3);
     const strength = presence[i]! * (1 - greenish) * (1.15 + 0.45 * clamp01((star - 90) / 110));
     // A faint glow is as noisy as it is bright: only its smoothed light is
     // used, or it would appear dotted.
@@ -363,7 +419,8 @@ export function sharpenTile(
       const mixed = kept + (sharp - kept) * usable;
       const shown = mixed + Math.max(0, kept - mixed) * core;
       if (nebula && halo && halo[i]! > 0) {
-        const tone = nebula.base[i]! + 0.35 * (nebula.light[i]! - nebula.fine[i]!);
+        const trust = Math.max(nebula.trust[i]!, clamp01(nebula.cores[i]!));
+        const tone = nebula.base[i]! + 0.35 * trust * (nebula.light[i]! - nebula.fine[i]!);
         const colour = nebulaColour(tone, c as 0 | 1 | 2);
         pixels[4 * i + c] = shown + (colour - shown) * halo[i]!;
       } else pixels[4 * i + c] = shown;

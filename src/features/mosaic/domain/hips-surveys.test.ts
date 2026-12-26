@@ -9,7 +9,7 @@ import {
   mocUrlForSurvey,
   surveyForLayer,
 } from "./hips-surveys";
-import { DEEP_SLOTS, LAYER_ORDER } from "./layer-plan";
+import { DEEP_SLOTS, isPictureSlot, LAYER_ORDER } from "./layer-plan";
 
 const DSS2_ID = "CDS/P/DSS2/color";
 
@@ -46,7 +46,13 @@ describe("HiPS survey registry", () => {
     const slots = HIPS_SURVEYS.flatMap((survey) => survey.layerSlot ?? []);
     expect(new Set(slots).size).toBe(slots.length);
     expect([...slots].sort()).toEqual(
-      LAYER_ORDER.filter((slot) => !slot.startsWith("sky-map") && slot !== "dss2-sharp").sort(),
+      LAYER_ORDER.filter(
+        (slot) =>
+          !slot.startsWith("sky-map") &&
+          slot !== "dss2-sharp" &&
+          slot !== "deep" &&
+          !isPictureSlot(slot),
+      ).sort(),
     );
   });
 
@@ -54,8 +60,8 @@ describe("HiPS survey registry", () => {
     expect(getHipsSurvey("CDS/P/HST/color").layerSlot).toBeUndefined();
   });
 
-  it("credits every deep image, as its licence requires", () => {
-    for (const slot of DEEP_SLOTS) {
+  it("credits every deep survey, as its licence requires", () => {
+    for (const slot of DEEP_SLOTS.filter((name) => !isPictureSlot(name))) {
       const survey = surveyForLayer(slot);
       expect(survey?.credit?.text).toBeTruthy();
       expect(survey?.credit?.url).toMatch(/^https:\/\//);

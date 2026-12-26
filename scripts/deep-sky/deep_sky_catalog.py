@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
+from http.client import HTTPException
 from io import BytesIO
 import json
 import logging
@@ -82,15 +83,30 @@ class DeepSurvey:
     slot: str
     survey_id: str
     url: str
+    #: A few separate fields rather than one large area.
     pictures: bool
+    #: Its stars must be at least this small, in arcseconds.
+    largest_star: float = MAX_STAR_SIZE_ARCSEC
 
 
 # Chosen by eye among the registry surveys finer than the background. Left out:
-# GOODS (cyan cast), MATLAS and the Fornax survey (no visible gain), Rubin First
-# Look and HSC (seeing close to the background), CFHTLS (opaque, black borders),
-# Euclid ERO (false colours that repaint the nebulae of the background).
+# GOODS (cyan cast), Euclid ERO (violet nebulae, washed out galaxies), MATLAS and
+# the Fornax survey (no visible gain), HSC and CFHTLS (black bars across bright
+# stars), GALACTICNUCLEUS (coloured stripes), the whole archive of Hubble (black
+# and white, satellite trails, a seam around every exposure).
+# Pictures published one by one are the work of picture_catalog.py.
 _CDS = "https://alasky.cds.unistra.fr"
+_ESA = "https://esdchips.esac.esa.int"
 DEEP_SURVEYS: tuple[DeepSurvey, ...] = (
+    # Seen through the atmosphere, but much deeper than the background, and
+    # never burnt out in the nebulae.
+    DeepSurvey(
+        "rubin",
+        "CDS/P/Rubin/FirstLook",
+        f"{_CDS}/Rubin/CDS_P_Rubin_FirstLook",
+        False,
+        2.0,
+    ),
     DeepSurvey(
         "euclid-q1",
         "CDS/P/Euclid/Q1/color-azulero",
@@ -100,10 +116,23 @@ DEEP_SURVEYS: tuple[DeepSurvey, ...] = (
     DeepSurvey(
         "euclid-dr1",
         "ESAC/P/EUC/COLOUR_HANNA",
-        "https://esdchips.esac.esa.int/Euclid/DR1/COLOUR_WIDE",
+        f"{_ESA}/Euclid/DR1/COLOUR_WIDE",
         False,
     ),
-    DeepSurvey("hubble", "CDS/P/HST/EPO", f"{_CDS}/HST-outreach/CDS_P_HST_EPO", True),
+    # Smaller parts of the same survey, prepared with care for the press: the
+    # large galaxies are whole.
+    DeepSurvey(
+        "euclid-south", "ESAC/P/EWS-DR1-SouthPR", f"{_ESA}/Euclid/DR1/EWS-DR1-South", False
+    ),
+    DeepSurvey("euclid-north", "ESAC/P/EWS-DR1-North", f"{_ESA}/Euclid/DR1/EWS-DR1-North", False),
+    DeepSurvey(
+        "euclid-bulge",
+        "ESAC/P/Q2-EGBS-PNG-RGB_HIPS",
+        f"{_ESA}/EuclidOutreach/Q2-EGBS-PNG-RGB_HIPS",
+        False,
+        # So many stars that they touch and are measured together.
+        1.2,
+    ),
     DeepSurvey("phat", "CDS/P/HST/PHAT/color", f"{_CDS}/PHAT/color", True),
     DeepSurvey(
         "cosmos-web",
@@ -111,7 +140,6 @@ DEEP_SURVEYS: tuple[DeepSurvey, ...] = (
         f"{_CDS}/COSMOS-Web/CDS_P_COSMOS-Web_DR1_NIRCam_color",
         True,
     ),
-    DeepSurvey("webb", "CDS/P/JWST/EPO", f"{_CDS}/JWST-outreach/CDS_P_JWST_EPO", True),
 )
 
 
@@ -142,13 +170,13 @@ class Downloader:
         request = Request(url, headers={"User-Agent": "sky-map-companion/1 deep-sky-catalog"})
         for attempt in range(self.attempts):
             try:
-                with urlopen(request, timeout=40) as response:
+                with urlopen(request, timeout=90) as response:
                     return bytes(response.read())
             except HTTPError as error:
                 if error.code in (403, 404):
                     return None
                 failure: Exception = error
-            except OSError as error:
+            except (OSError, HTTPException) as error:
                 failure = error
             time.sleep(1 + attempt)
         raise SourceUnavailable(f"{url} is unavailable: {failure}")
@@ -268,6 +296,8 @@ def _detect(tile: Tile) -> tuple[np.ndarray, np.ndarray]:
     residual = tile.luminance - background.back()
     residual[tile.missing] = 0
     noise = max(float(background.globalrms), 1.0)
+    # Towards the centre of the Galaxy, the stars of a whole tile touch each other.
+    sep.set_sub_object_limit(1 << 16)
     sources = sep.extract(residual, 4.0, err=noise, mask=tile.missing, minarea=4)
     return residual, sources[(sources["a"] < 1.8 * sources["b"]) & (sources["flag"] < 2)]
 
@@ -390,8 +420,12 @@ class Verdict:
     star_size_arcsec: float | None = None
 
 
-def judge(offset: tuple[float, int] | None, size: float | None) -> Verdict:
-    if size is not None and size > MAX_STAR_SIZE_ARCSEC:
+def judge(
+    offset: tuple[float, int] | None,
+    size: float | None,
+    largest_star: float = MAX_STAR_SIZE_ARCSEC,
+) -> Verdict:
+    if size is not None and size > largest_star:
         return Verdict(False, "not sharper than the background", star_size_arcsec=size)
     if offset is None:
         return Verdict(False, "position cannot be verified", star_size_arcsec=size)
@@ -427,7 +461,12 @@ def _densest_descendant(tile: Tile, index: int, levels: int) -> int:
     return index * parts * parts + child
 
 
-def verify(fetch: Callable[[str], bytes | None], root: str, cells: np.ndarray) -> Verdict:
+def verify(
+    fetch: Callable[[str], bytes | None],
+    root: str,
+    cells: np.ndarray,
+    largest_star: float = MAX_STAR_SIZE_ARCSEC,
+) -> Verdict:
     """Check the sharpness then the position of one picture or patch."""
     background, catalogue = OffsetVotes(), OffsetVotes()
     size: float | None = None
@@ -446,21 +485,21 @@ def verify(fetch: Callable[[str], bytes | None], root: str, cells: np.ndarray) -
                 _densest_descendant(tile, index, SHARPNESS_ORDER - ALIGNMENT_ORDER),
             )
             size = star_size_arcsec(detail, SHARPNESS_ORDER) if detail else None
-            if size is not None and size > MAX_STAR_SIZE_ARCSEC:
-                return judge(None, size)
+            if size is not None and size > largest_star:
+                return judge(None, size, largest_star)
         stars = star_positions(tile, ALIGNMENT_ORDER, index)
         tiles.append((index, stars))
         background.add(stars, _background_stars(fetch, index))
         found = background.result()
         if found is not None and found[1] >= ENOUGH_STARS and found[0] <= MAX_OFFSET_ARCSEC:
-            return judge(found, size)
+            return judge(found, size, largest_star)
     # The background is itself up to 0.45 arcsec off in places and dust hides
     # its stars in others: Gaia, the true positions, has the last word.
     for index, stars in tiles:
         catalogue.add(stars, gaia_stars(fetch, *_cell_centre(index)))
         if (catalogue.result() or (0, 0))[1] >= ENOUGH_STARS:
             break
-    return judge(catalogue.result() or background.result(), size)
+    return judge(catalogue.result() or background.result(), size, largest_star)
 
 
 def compact_cells(cells: Iterable[int], order: int) -> dict[str, list[int]]:
@@ -491,7 +530,7 @@ def check_survey(
 
     def check(group: np.ndarray) -> Verdict:
         try:
-            return verify(fetch, survey.url, group)
+            return verify(fetch, survey.url, group, survey.largest_star)
         except SourceUnavailable as error:
             logger.warning(str(error))
             return Verdict(False, "server unavailable, run again")

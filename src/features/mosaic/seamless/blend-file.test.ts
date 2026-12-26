@@ -26,20 +26,23 @@ describe("published corrections", () => {
       }
       expect(halos, name).toHaveLength(0);
       expect(blends.length, name).toBeGreaterThan(0);
-      for (const { slot, alpha, shapes, bands, pieces } of blends) {
+      for (const { slot, alpha, box, grid, picture } of blends) {
         slots.add(slot);
-        expect(slot.startsWith("euclid")).toBe(name.startsWith("surveys-"));
+        expect(picture === null).toBe(name.startsWith("surveys-"));
         expect(alpha.values).toHaveLength(alpha.columns * alpha.rows);
-        expect(bands).toHaveLength(shapes.length);
-        expect(pieces.length).toBeGreaterThan(0);
-        for (const { shapes: lists, box, grid } of pieces) {
-          expect(Math.max(-1, ...lists.flat())).toBeLessThan(shapes.length);
-          expect(box[2]).toBeGreaterThan(box[0]);
-          expect(box[3]).toBeGreaterThan(box[1]);
-          expect(Math.min(grid.columns, grid.rows)).toBeGreaterThanOrEqual(2);
-          expect(grid.values).toHaveLength(6 * grid.columns * grid.rows);
-          expect(grid.values.some(Number.isNaN)).toBe(false);
-        }
+        expect(box[2]).toBeGreaterThan(box[0]);
+        expect(box[3]).toBeGreaterThan(box[1]);
+        expect(Math.min(grid.columns, grid.rows)).toBeGreaterThanOrEqual(2);
+        expect(grid.values).toHaveLength(6 * grid.columns * grid.rows);
+        expect(grid.values.some(Number.isNaN)).toBe(false);
+        if (!picture) continue;
+        expect(picture.title && picture.credit && picture.id, picture.id).toBeTruthy();
+        expect([3, 6, 10, 15, 21, 28, 36]).toContain(picture.across.length);
+        expect(picture.down).toHaveLength(picture.across.length);
+        // The middle of the frame, a published position that can be an arcminute
+        // off, is inside the picture.
+        expect(Math.abs(picture.across[0]! - 0.5), picture.id).toBeLessThan(0.3);
+        expect(Math.abs(picture.down[0]! - 0.5), picture.id).toBeLessThan(0.3);
       }
     }
     expect([...slots].sort()).toEqual([...DEEP_SLOTS].sort());

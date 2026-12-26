@@ -22,12 +22,12 @@ import {
 export type TileRing = readonly (Blob | null)[];
 
 export type SharpenRequest =
-  | { kind: "plate"; plate: number; dss2: TileRing; panStarrs: TileRing | null }
+  | { kind: "plate"; plate: number; dss2: TileRing; stars: TileRing | null }
   | { kind: "forget"; plate: number }
   /** Where Pan-STARRS replaces a burnt DSS2, see scripts/deep-sky. */
   | { kind: "halos"; content: ArrayBuffer }
   /** A published DSS2 tile to move to its exact place, without sharpening. */
-  | { kind: "align"; id: number; dss2: Blob; panStarrs: Blob }
+  | { kind: "align"; id: number; dss2: Blob; stars: Blob }
   | {
       kind: "tile";
       id: number;
@@ -119,12 +119,12 @@ const plates = new Map<number, Promise<AnyPlate>>();
 async function buildPlate(
   plate: number,
   dss2: TileRing,
-  panStarrs: TileRing | null,
+  stars: TileRing | null,
 ): Promise<AnyPlate> {
   const original = await readRing(dss2);
-  if (!panStarrs) return { original };
+  if (!stars) return { original };
   const inHalo = (await haloOver(PLATE_ORDER, plate, MESH)) !== null;
-  return preparePlate(original, await readRing(panStarrs), inHalo);
+  return preparePlate(original, await readRing(stars), inHalo);
 }
 
 async function buildTile(request: Extract<SharpenRequest, { kind: "tile" }>): Promise<Blob> {
@@ -152,8 +152,8 @@ function encode(
   return canvas.convertToBlob({ type, quality: 0.95 });
 }
 
-async function alignTile(dss2: Blob, panStarrs: Blob): Promise<Blob> {
-  const [published, reference] = await Promise.all([readTile(dss2), readTile(panStarrs)]);
+async function alignTile(dss2: Blob, stars: Blob): Promise<Blob> {
+  const [published, reference] = await Promise.all([readTile(dss2), readTile(stars)]);
   const offset = alignmentOf(published, reference);
   if (!offset) return dss2;
   const planes = move(published, offset);
@@ -175,13 +175,13 @@ self.onmessage = ({ data }: MessageEvent<SharpenRequest>) => {
     return;
   }
   if (data.kind === "plate") {
-    const plate = buildPlate(data.plate, data.dss2, data.panStarrs);
+    const plate = buildPlate(data.plate, data.dss2, data.stars);
     // The failure is reported by the tiles that need this plate.
     plate.catch(() => undefined);
     plates.set(data.plate, plate);
     return;
   }
-  (data.kind === "align" ? alignTile(data.dss2, data.panStarrs) : buildTile(data))
+  (data.kind === "align" ? alignTile(data.dss2, data.stars) : buildTile(data))
     .then((tile): SharpenReply => ({ id: data.id, tile }))
     .catch((error: unknown): SharpenReply => ({ id: data.id, error: String(error) }))
     .then((reply) => self.postMessage(reply));

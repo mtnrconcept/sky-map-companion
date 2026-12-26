@@ -19,4 +19,8 @@ export class Recent<Key, Value> {
     if (this.entries.size > this.capacity) this.entries.delete(this.entries.keys().next().value!);
     return value;
   }
+
+  forget(key: Key): void {
+    this.entries.delete(key);
+  }
 }

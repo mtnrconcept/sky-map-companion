@@ -11,7 +11,7 @@ export interface DeepSky {
 }
 
 /** Collections made of framed pictures, worth visiting one by one. */
-const SHOWCASE_SLOTS: ReadonlySet<string> = new Set(["hubble", "webb"]);
+const SHOWCASE_SLOTS: ReadonlySet<string> = new Set(["space"]);
 
 let loading: Promise<DeepSky> | null = null;
 
@@ -38,7 +38,7 @@ export function loadDeepSky(): Promise<DeepSky> {
       ),
       targets: catalog.surveys
         .filter((survey) => SHOWCASE_SLOTS.has(survey.slot))
-        .flatMap((survey) => survey.targets as [number, number][]),
+        .flatMap((survey) => (survey.targets ?? []) as [number, number][]),
     }))
     .catch((error: unknown) => {
       loading = null;

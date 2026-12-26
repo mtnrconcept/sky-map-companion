@@ -4,6 +4,7 @@ import {
   deepSkyNeeded,
   opacityAt,
   planLayers,
+  type LayerPlan,
   type LayerPlanInput,
   type LayerSlot,
 } from "./layer-plan";
@@ -37,7 +38,7 @@ function footprintAt(ra: number, dec: number, fovDeg = 0.05): SkyMoc {
 
 const wholeSky = SkyMoc.fromCells([]).complement();
 
-function plan(view: SkyView, input: Partial<LayerPlanInput> = {}): LayerSlot[] {
+function fullPlan(view: SkyView, input: Partial<LayerPlanInput> = {}): LayerPlan {
   return planLayers({
     view,
     coverage: new Map(),
@@ -52,6 +53,10 @@ function plan(view: SkyView, input: Partial<LayerPlanInput> = {}): LayerSlot[] {
     ...input,
   });
 }
+
+const plan = (...input: Parameters<typeof fullPlan>): LayerSlot[] => fullPlan(...input).layers;
+/** A browser that cannot lay the images over each other shows them one by one. */
+const old: Partial<LayerPlanInput> = { unavailable: new Set<LayerSlot>(["deep"]) };
 
 describe("cells in view", () => {
   it("finds a tiny footprint anywhere on the screen", () => {
@@ -81,42 +86,61 @@ describe("layers on screen", () => {
     }
   });
 
-  it("adds a deep image only where it exists and from the zoom where it fades in", () => {
-    const coverage = new Map<LayerSlot, SkyMoc>([["webb", footprintAt(150, 2, 0.02)]]);
-    expect(plan(viewAt(150, 2, 0.05), { coverage })).toEqual(["dss2", "webb"]);
-    expect(plan(viewAt(150, 2, 0.1), { coverage })).toEqual(["dss2", "webb"]);
+  it("adds the deep images only where they exist and from the zoom where they fade in", () => {
+    const coverage = new Map<LayerSlot, SkyMoc>([["space", footprintAt(150, 2, 0.02)]]);
+    expect(plan(viewAt(150, 2, 0.05), { coverage })).toEqual(["dss2", "deep"]);
+    expect(plan(viewAt(150, 2, 0.1), { coverage })).toEqual(["dss2", "deep"]);
     expect(plan(viewAt(150, 2, 0.2), { coverage })).toEqual(["dss2"]);
+    // A small step back does not make them blink.
+    const current = new Set<LayerSlot>(["deep"]);
+    expect(plan(viewAt(150, 2, 0.2), { coverage, current })).toEqual(["dss2", "deep"]);
     expect(plan(viewAt(150, 2, 5), { coverage })).toEqual(["dss2"]);
     expect(plan(viewAt(200, 2, 0.05), { coverage })).toEqual(["dss2"]);
   });
 
+  it("puts all the deep images in one layer, so that they fade in as one image", () => {
+    const coverage = new Map<LayerSlot, SkyMoc>([
+      ["space", wholeSky],
+      ["euclid-south", wholeSky],
+    ]);
+    const view = viewAt(150, 2, 0.1);
+    expect(fullPlan(view, { coverage })).toEqual({
+      layers: ["dss2", "deep"],
+      deepImages: ["euclid-south", "space"],
+    });
+    expect(fullPlan(view, { coverage, ...old })).toEqual({
+      layers: ["dss2", "euclid-south", "space"],
+      deepImages: ["euclid-south", "space"],
+    });
+  });
+
   it("skips the images hidden under a deep image without any hole", () => {
     const coverage = new Map<LayerSlot, SkyMoc>([
-      ["webb", wholeSky],
-      ["hubble", wholeSky],
+      ["space", wholeSky],
+      ["cosmos-web", wholeSky],
       ["euclid-dr1", wholeSky],
     ]);
     const view = viewAt(150, 2, 0.04);
-    const interiors = new Map([["hubble" as const, wholeSky]]);
-    const sharpeningVisible = true;
-    expect(plan(view, { coverage })).toEqual(["dss2", "euclid-dr1", "hubble", "webb"]);
-    expect(plan(view, { coverage, interiors, sharpeningVisible })).toEqual([
-      "dss2",
-      "hubble",
-      "webb",
-    ]);
+    const interiors = new Map([["cosmos-web" as const, wholeSky]]);
+    const all = { coverage, sharpeningVisible: true };
+    expect(fullPlan(view, all)).toEqual({
+      layers: ["dss2", "dss2-sharp", "deep"],
+      deepImages: ["euclid-dr1", "cosmos-web", "space"],
+    });
+    expect(fullPlan(view, { ...all, interiors })).toEqual({
+      layers: ["dss2", "deep"],
+      deepImages: ["cosmos-web", "space"],
+    });
+    expect(plan(view, { ...all, ...old, interiors })).toEqual(["dss2", "cosmos-web", "space"]);
     // While it fades in, what is underneath is still visible.
-    expect(plan(viewAt(150, 2, 0.1), { coverage, interiors, sharpeningVisible })).toEqual([
-      "dss2",
-      "dss2-sharp",
-      "euclid-dr1",
-      "hubble",
-      "webb",
-    ]);
+    expect(fullPlan(viewAt(150, 2, 0.1), { ...all, interiors })).toEqual({
+      layers: ["dss2", "dss2-sharp", "deep"],
+      deepImages: ["euclid-dr1", "cosmos-web", "space"],
+    });
     expect(plan(view, { coverage, deepImagesVisible: false })).toEqual(["dss2"]);
     // A hole anywhere on screen lets the image underneath show through.
-    const partial = new Map([["webb" as const, footprintAt(150, 2, 0.01)]]);
-    expect(plan(view, { coverage, interiors: partial })).toHaveLength(4);
+    const partial = new Map([["space" as const, footprintAt(150, 2, 0.01)]]);
+    expect(fullPlan(view, { coverage, interiors: partial }).deepImages).toHaveLength(3);
   });
 
   it("adds the sharpened detail from the zoom where DSS2 becomes blurred", () => {
@@ -129,14 +153,14 @@ describe("layers on screen", () => {
   it("raises the opacity steadily with the zoom", () => {
     expect(opacityAt("dss2", 100)).toBe(1);
     expect(opacityAt("sky-map", 100)).toBe(1);
-    expect(opacityAt("webb", DEEP_FADE.from)).toBe(0);
-    expect(opacityAt("webb", DEEP_FADE.to)).toBeCloseTo(1, 10);
-    expect(opacityAt("webb", 2)).toBe(0);
-    expect(opacityAt("webb", 0.01)).toBe(1);
+    expect(opacityAt("deep", DEEP_FADE.from)).toBe(0);
+    expect(opacityAt("deep", DEEP_FADE.to)).toBeCloseTo(1, 10);
+    expect(opacityAt("deep", 2)).toBe(0);
+    expect(opacityAt("deep", 0.01)).toBe(1);
     // Zoom steps of 10 %: no step adds more than a sixth.
     let previous = 0;
     for (let scale = DEEP_FADE.from; scale > DEEP_FADE.to; scale /= 1.1) {
-      const opacity = opacityAt("webb", scale);
+      const opacity = opacityAt("deep", scale);
       expect(opacity).toBeGreaterThanOrEqual(previous);
       expect(opacity - previous).toBeLessThan(1 / 6);
       previous = opacity;
@@ -145,11 +169,11 @@ describe("layers on screen", () => {
 
   it("leaves out a survey whose server is down", () => {
     const coverage = new Map<LayerSlot, SkyMoc>([
-      ["webb", wholeSky],
-      ["hubble", wholeSky],
+      ["space", wholeSky],
+      ["cosmos-web", wholeSky],
     ]);
-    const unavailable = new Set<LayerSlot>(["webb"]);
-    expect(plan(viewAt(95, 10, 0.05), { coverage, unavailable })).toEqual(["dss2", "hubble"]);
+    const unavailable = new Set<LayerSlot>(["deep", "space"]);
+    expect(plan(viewAt(95, 10, 0.05), { coverage, unavailable })).toEqual(["dss2", "cosmos-web"]);
   });
 
   it("shows Sky Map publications only on request", () => {

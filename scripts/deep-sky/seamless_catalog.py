@@ -1,22 +1,20 @@
 """Prepare the seamless blending of the deep images into the background.
 
-The published collections lay their pictures side by side as they are: hard
-square edges, different colours, and a plain average where pictures overlap.
-This tool measures, once and for all, how each picture must be corrected so
+The pictures of ESA/Hubble, ESA/Webb, ESO and NOIRLab, placed by
+picture_catalog.py, and the large surveys all have their own colours and hard
+edges. This tool measures, once and for all, how each one must be corrected so
 that no edge can be seen. The viewer applies the result in the browser.
 
-For every group of overlapping pictures:
-  1. the outline of each picture is read from the index of the collection;
-  2. the jump of colour across every outline is measured, then cancelled by a
-     correction that spreads it over the whole picture (gradient-domain
-     stitching, as for panoramas);
-  3. the same correction brings the colours of DSS2 to the outer edge, where
-     the picture also becomes gradually transparent;
-  4. where DSS2 is burnt out, the relief of the nebula seen by Pan-STARRS is
-     allowed around the pictures.
+Pictures are laid one over the other, the finest on top. For each of them:
+  1. a smooth correction brings its colours to those of what lies underneath,
+     entirely at its border and only partly in its middle;
+  2. it becomes gradually transparent towards its border, without the shape of
+     a frame;
+  3. where DSS2 is burnt out, the relief of the nebula seen by Pan-STARRS is
+     allowed around it.
 
-Only the corrections are written: smooth grids of a few kilobytes per group.
-No image is copied.
+Only the corrections are written: smooth grids of about a kilobyte for each
+picture. No image is copied.
 """
 
 from __future__ import annotations
@@ -24,21 +22,20 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import gzip
 from io import BytesIO
 import json
 import logging
 import math
 from pathlib import Path
-import re
 import struct
 from typing import Any
 
 from astropy_healpix import HEALPix
 import astropy.units as u
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 from scipy import ndimage, sparse
 from scipy.sparse.linalg import splu, spsolve
 
@@ -49,7 +46,9 @@ from deep_sky_catalog import (
     Downloader,
     cells_at_order,
     compact_cells,
+    split_pictures,
 )
+from picture_catalog import AGENCIES, Placement, picture_place
 
 
 logger = logging.getLogger("sky_seamless_catalog")
@@ -57,31 +56,54 @@ logger = logging.getLogger("sky_seamless_catalog")
 _CDS = "https://alasky.cds.unistra.fr"
 DSS2 = (f"{_CDS}/DSS/DSSColor", "jpg", 9)
 PAN_STARRS = (f"{_CDS}/Pan-STARRS/DR1/color-i-r-g", "jpg", 9)
-PICTURE_PREVIEWS = {
-    "hubble": "https://cdn.esahubble.org/archives/images/thumb700x",
-    "webb": "https://cdn.esawebb.org/archives/images/thumb700x",
-}
-# Order at which each collection lists its source pictures, and how many cells
-# are read inside each covered cell of order 10.
-PICTURE_INDEX = {"hubble": (7, 1), "webb": (14, 16)}
 # Large surveys are described by cells of this order.
 SURVEY_ORDER = 4
 FINEST_ORDER = 13
-# Order of the files read by the viewer.
-SHARD_ORDER = 1
+# Order of the cells into which the files read by the viewer are divided.
+SHARD_ORDER = 2
+# From the bottom to the top.
+SLOTS = (
+    "rubin",
+    "ground",
+    "euclid-q1",
+    "euclid-dr1",
+    "euclid-south",
+    "euclid-north",
+    "euclid-bulge",
+    "phat",
+    "cosmos-web",
+    "space",
+)
+# In degrees. Surveys with beautiful colours keep them away from their border.
+FIELD_SIZES = {"rubin": 1.5, "euclid-south": 1.5, "euclid-north": 1.5, "euclid-bulge": 1.5}
+# Sharpness of the stars, in arcseconds: the sharpest pictures are laid on top.
+STAR_CLASSES = (0.12, 0.2, 0.4, 0.8)
 INTERIOR_ORDER = 11
+# Level of the empty sky in Euclid DR1, the same in all its 228 parts.
+EUCLID_SKY = (37.0, 38.0, 42.0)
+# Pixels across the frame of a picture while it is corrected.
+PICTURE_RASTER = 300
 
 # Shares of the size of a picture.
 INNER_REACH = 0.35
 EDGE_REACH = 0.08
 FEATHER = 0.3
 PULL = 0.3
+# The border of a wide picture is treated like that of one of this size: the
+# screen shows a few arcminutes when these images appear.
+WIDEST_BORDER_DEG = 0.17
 # Pictures are not brightened beyond this level, even over a burnt background.
 BRIGHTEST_TARGET = 110.0
-# The smooth light of the stars of Andromeda has nothing to lose.
+# The smooth light of the stars of a galaxy has nothing to lose.
 BRIGHTEST_STARLIGHT = 225.0
-# Half width, in pixels, under which a piece is measured again more closely.
-THIN_PIECE = 7
+# Prepared by hand, with colours as natural as those of the background.
+OWN_HUES = ("euclid-south", "euclid-north", "euclid-bulge")
+STARLIGHT = (*OWN_HUES, "phat")
+# Another image underneath is never burnt out: its light can be followed.
+BRIGHTEST_PICTURE = 215.0
+# A correction brightens the shadows of a picture, never its highlights.
+HIGHLIGHT = 185.0
+SHADOW_LIFT = 0.8
 CONTRAST_FLOOR = 60.0
 CONTRAST_RANGE = (0.55, 1.6)
 
@@ -184,184 +206,7 @@ def order_for(pixel_arcsec: float, finest: int) -> int:
     return int(np.clip(math.ceil(9 + math.log2(PIXEL_ORDER_9_ARCSEC / pixel_arcsec)), 3, finest))
 
 
-# --- Pictures of a collection -------------------------------------------------
-
-
-@dataclass
-class Picture:
-    name: str
-    #: Corners, [right ascension, declination] in degrees.
-    corners: np.ndarray
-
-
-@dataclass
-class Group:
-    slot: str
-    pictures: list[Picture]
-    ra: float
-    dec: float
-    radius: float
-
-
-def read_index(content: bytes | None) -> list[Picture]:
-    pictures = []
-    for line in (content or b"").decode("utf-8", "replace").splitlines():
-        try:
-            record = json.loads(line)
-            numbers = re.findall(r"-?\d+(?:\.\d+)?(?:[eE]-?\d+)?", record["stc"].split("J2000")[1])
-        except (json.JSONDecodeError, KeyError, IndexError):
-            continue
-        corners = np.array(numbers, dtype=float).reshape(-1, 2)
-        if len(corners) >= 3:
-            pictures.append(Picture(record["name"], corners))
-    return pictures
-
-
-def list_pictures(fetch: Fetch, survey: DeepSurvey, covered: np.ndarray) -> list[Picture]:
-    """Every source picture found in the covered cells of order 10."""
-    order, samples = PICTURE_INDEX[survey.slot]
-    if order <= 10:
-        cells = np.unique(covered >> (2 * (10 - order)))
-    else:
-        step = 4 ** (order - 10) // samples
-        cells = (covered[:, None] * 4 ** (order - 10) + np.arange(samples) * step + step // 3).ravel()
-
-    def read(cell: int) -> list[Picture]:
-        name = f"Norder{order}/Dir{cell // 10_000 * 10_000}/Npix{cell}"
-        return read_index(fetch(f"{survey.url}/HpxFinder/{name}"))
-
-    with ThreadPoolExecutor(16) as executor:
-        found = executor.map(read, (int(cell) for cell in cells))
-        return list({picture.name: picture for group in found for picture in group}.values())
-
-
-def _overlap(first: np.ndarray, second: np.ndarray) -> bool:
-    """Convex polygons on a plane: separating axis test."""
-    for one, other in ((first, second), (second, first)):
-        for start in range(len(one)):
-            edge = one[(start + 1) % len(one)] - one[start]
-            normal = np.array([-edge[1], edge[0]])
-            a, b = one @ normal, other @ normal
-            if a.max() <= b.min() or b.max() <= a.min():
-                return False
-    return True
-
-
-def group_pictures(slot: str, pictures: list[Picture]) -> list[Group]:
-    """Pictures that overlap, directly or not, must be corrected together."""
-    centres = np.array([unit_vectors(*p.corners.T).mean(axis=0) for p in pictures])
-    centres /= np.linalg.norm(centres, axis=1, keepdims=True)
-    lon = np.degrees(np.arctan2(centres[:, 1], centres[:, 0])) % 360
-    lat = np.degrees(np.arcsin(centres[:, 2]))
-    radii = [
-        float(np.degrees(np.arccos(np.clip(unit_vectors(*p.corners.T) @ c, -1, 1)).max()))
-        for p, c in zip(pictures, centres, strict=True)
-    ]
-    owner = list(range(len(pictures)))
-
-    def root(item: int) -> int:
-        while owner[item] != item:
-            owner[item] = owner[owner[item]]
-            item = owner[item]
-        return item
-
-    apart = np.degrees(np.arccos(np.clip(centres @ centres.T, -1, 1)))
-    for i in range(len(pictures)):
-        frame = Frame(lon[i], lat[i], max(radii[i], 1e-4))
-        mine = np.column_stack(frame.project(*pictures[i].corners.T))
-        for j in np.flatnonzero(apart[i] < radii[i] + np.array(radii)):
-            if j > i and root(i) != root(int(j)):
-                if _overlap(mine, np.column_stack(frame.project(*pictures[j].corners.T))):
-                    owner[root(i)] = root(int(j))
-    members: dict[int, list[int]] = {}
-    for item in range(len(pictures)):
-        members.setdefault(root(item), []).append(item)
-    groups = []
-    for items in members.values():
-        corners = unit_vectors(*np.concatenate([pictures[i].corners for i in items]).T)
-        middle = corners.min(axis=0) + corners.max(axis=0)
-        middle /= np.linalg.norm(middle)
-        groups.append(
-            Group(
-                slot,
-                sorted((pictures[i] for i in items), key=lambda p: p.name),
-                math.degrees(math.atan2(middle[1], middle[0])) % 360,
-                math.degrees(math.asin(middle[2])),
-                float(np.degrees(np.arccos(np.clip(corners @ middle, -1, 1)).max())),
-            )
-        )
-    return groups
-
-
-def trace_outline(mask: np.ndarray, tolerance: float) -> np.ndarray:
-    """Polygon around a region, [column, row] of pixel corners."""
-    padded = np.pad(mask, 1)
-    # Directed pixel edges with the region on their left, chained into a loop.
-    following: dict[tuple[int, int], tuple[int, int]] = {}
-    for row, column in np.argwhere(padded):
-        for (dy, dx), start, end in (
-            ((-1, 0), (0, 0), (0, 1)),
-            ((0, 1), (0, 1), (1, 1)),
-            ((1, 0), (1, 1), (1, 0)),
-            ((0, -1), (1, 0), (0, 0)),
-        ):
-            if not padded[row + dy, column + dx]:
-                following[(row + start[0], column + start[1])] = (row + end[0], column + end[1])
-    longest: list[tuple[int, int]] = []
-    while following:
-        first, point = following.popitem()
-        loop = [first]
-        while point != first and point in following:
-            loop.append(point)
-            point = following.pop(point)
-        if len(loop) > len(longest):
-            longest = loop
-    points = np.array(longest, dtype=float)[:, ::-1] - 1
-
-    def simplify(start: int, end: int) -> list[int]:
-        if end <= start + 1:
-            return [start]
-        a, b = points[start], points[end % len(points)]
-        line = b - a
-        length = float(np.hypot(*line)) or 1.0
-        inner = points[start + 1 : end] - a
-        distance = np.abs(inner[:, 0] * line[1] - inner[:, 1] * line[0]) / length
-        if np.allclose(line, 0):
-            distance = np.hypot(*inner.T)
-        worst = int(np.argmax(distance))
-        if distance[worst] <= tolerance:
-            return [start]
-        middle = start + 1 + worst
-        return simplify(start, middle) + simplify(middle, end)
-
-    far = int(np.argmax(np.hypot(*(points - points[0]).T)))
-    return points[simplify(0, far) + simplify(far, len(points))]
-
-
-def empty_corners(preview: np.ndarray) -> list[np.ndarray]:
-    """Black areas touching the border of a picture: no camera covered them.
-
-    Polygons in shares of the width and height of the picture.
-    """
-    black = preview[..., :3].max(axis=-1) <= 10
-    black = ndimage.binary_opening(ndimage.binary_closing(np.pad(black, 3, mode="edge")), iterations=2)
-    black = black[3:-3, 3:-3]
-    labels, count = ndimage.label(black)
-    height, width = black.shape
-    polygons = []
-    for label in range(1, count + 1):
-        region = labels == label
-        border = np.concatenate([region[0], region[-1], region[:, 0], region[:, -1]])
-        if region.mean() < 0.01 or border.sum() < 0.03 * len(border):
-            continue
-        # The black sky of a galaxy has grain and stars; an empty corner has not.
-        if preview[..., :3][ndimage.binary_erosion(region, iterations=3)].std() > 1.5:
-            continue
-        polygons.append(trace_outline(region, 1.2) / [width, height])
-    return polygons
-
-
-# --- Correction of a group ----------------------------------------------------
+# --- Correction ---------------------------------------------------------------
 
 
 def blur(values: np.ndarray, sigma: float) -> np.ndarray:
@@ -375,80 +220,41 @@ def smoothstep(values: np.ndarray) -> np.ndarray:
 
 
 def calm(
-    target: np.ndarray, own: np.ndarray | float = 0.0, brightest: float = BRIGHTEST_TARGET
+    target: np.ndarray,
+    own: np.ndarray | float = 0.0,
+    brightest: np.ndarray | float = BRIGHTEST_TARGET,
 ) -> np.ndarray:
     """Same colours, without the burnt whites that would wash the pictures out.
 
     A picture as bright as the background, such as the core of a galaxy, stays bright.
+    The higher the limit, the longer the target is followed exactly.
     """
     light = target.mean(axis=-1, keepdims=True)
-    knee, room = 60.0, brightest - 60.0
+    knee = 60.0 + 1.1 * (np.maximum(brightest, BRIGHTEST_TARGET) - BRIGHTEST_TARGET)
+    room = brightest - knee
     toned = np.where(light < knee, light, knee + room * (1 - np.exp(-(light - knee) / room)))
     toned = np.maximum(toned, np.minimum(light, own))
     return target * toned / np.maximum(light, 1e-3)
 
 
-def _box(mask: np.ndarray, margin: int) -> tuple[slice, slice]:
-    rows, columns = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
-    return (
-        slice(max(0, rows[0] - margin), rows[-1] + margin + 1),
-        slice(max(0, columns[0] - margin), columns[-1] + margin + 1),
-    )
-
-
-def set_thin_pieces_apart(labels: np.ndarray) -> np.ndarray:
-    """Remove the pieces too small to be measured at this resolution."""
-    keep = np.zeros(labels.shape, dtype=bool)
-    for label in np.unique(labels[labels >= 0]):
-        window = _box(labels == label, 0)
-        inside = np.pad(labels[window] == label, 1)
-        if ndimage.distance_transform_edt(inside).max() >= THIN_PIECE:
-            keep[window] |= inside[1:-1, 1:-1]
-    return np.where(keep, labels, -1)
-
-
-def clean_borders(image: np.ndarray, labels: np.ndarray) -> np.ndarray:
-    """Pixels mixed with the other side of an outline copy an inner neighbour."""
-    result = image.copy()
-    for label in np.unique(labels[labels >= 0]):
-        window = _box(labels == label, 2)
-        inside = labels[window] == label
-        depth = ndimage.distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1]
-        safe = depth >= min(3.0, max(1.0, depth.max() * 0.6))
-        apart, (rows, columns) = ndimage.distance_transform_edt(~safe, return_indices=True)
-        # In a narrow part there is nothing safe nearby: keep the pixel.
-        near = inside & (depth <= 1.5) & (apart <= 4)
-        result[window][near] = image[window][rows[near], columns[near]]
-    return result
-
-
-def smooth_inside(
-    image: np.ndarray, labels: np.ndarray, spread: float | dict[int, float]
-) -> np.ndarray:
-    """Blur each piece alone: colours never leak across an outline."""
-    result = np.zeros_like(image)
-    for label in np.unique(labels[labels >= 0]):
-        sigma = spread[int(label)] if isinstance(spread, dict) else spread
-        window = _box(labels == label, int(4 * sigma) + 2)
-        inside = labels[window] == label
-        weight = ndimage.gaussian_filter(inside.astype(float), sigma) + 1e-9
-        smooth = blur(image[window] * inside[..., None], sigma) / weight[..., None]
-        result[window][inside] = smooth[inside]
-    return result
+def smooth_inside(image: np.ndarray, inside: np.ndarray, sigma: float) -> np.ndarray:
+    """Blur a picture alone: nothing leaks in from outside."""
+    weight = ndimage.gaussian_filter(inside.astype(float), sigma) + 1e-9
+    smooth = blur(np.where(inside[..., None], image, 0), sigma) / weight[..., None]
+    return np.where(inside[..., None], smooth, 0)
 
 
 def solve_correction(
-    labels: np.ndarray, image: np.ndarray, target: np.ndarray, pull: np.ndarray
+    inside: np.ndarray, image: np.ndarray, target: np.ndarray, pull: np.ndarray
 ) -> np.ndarray:
-    """Smooth correction that removes every jump and leans towards the target.
+    """Smooth correction that leans towards the target, more or less strongly.
 
-    Screened Poisson equation: inside a piece the correction is smooth; across
-    an outline it changes by exactly the jump of the image, with opposite sign.
+    Screened Poisson equation: where the pull is weak, the correction only
+    continues its surroundings and the picture keeps its own look.
     """
-    inside = labels >= 0
-    rows, columns = labels.shape
+    rows, columns = inside.shape
     count = int(inside.sum())
-    number = np.full(labels.shape, -1)
+    number = np.full(inside.shape, -1)
     number[inside] = np.arange(count)
     diagonal = pull[inside].astype(float)
     right = (pull[..., None] * (target - image))[inside].astype(float)
@@ -458,13 +264,8 @@ def solve_correction(
         there = (slice(dy, rows), slice(dx, columns))
         linked = inside[here] & inside[there]
         one, two = number[here][linked], number[there][linked]
-        jump = np.where(
-            (labels[here] != labels[there])[..., None], image[here] - image[there], 0
-        )[linked]
         np.add.at(diagonal, one, 1)
         np.add.at(diagonal, two, 1)
-        np.add.at(right, one, -jump)
-        np.add.at(right, two, jump)
         entries += [(one, two), (two, one)]
     row = np.concatenate([a for a, _ in entries] + [np.arange(count)])
     column = np.concatenate([b for _, b in entries] + [np.arange(count)])
@@ -530,26 +331,18 @@ def fit_grid(
 
 
 @dataclass
-class Piece:
-    #: Outlines that contain this piece.
-    shapes: list[list[int]]
-    #: Position in the frame: left, bottom, right, top.
-    box: tuple[float, float, float, float]
-    #: Correction then local level, red green blue: rows x columns x 6.
-    grid: np.ndarray
-
-
-@dataclass
 class Entry:
-    """Everything the viewer needs to blend one group."""
+    """Everything the viewer needs to blend one picture or part of a survey."""
 
     slot: str
     frame: Frame
     alpha: np.ndarray
-    #: Polygons in the frame, then the uncertainty of their position.
-    shapes: list[np.ndarray] = field(default_factory=list)
-    bands: list[float] = field(default_factory=list)
-    pieces: list[Piece] = field(default_factory=list)
+    #: Part of the frame covered by the grid: left, bottom, right, top.
+    box: tuple[float, float, float, float]
+    #: Correction then local level, red green blue: rows x columns x 6.
+    grid: np.ndarray
+    #: Record of picture_catalog.py, None for a survey.
+    picture: dict[str, Any] | None = None
 
 
 def read_grid(grid: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -570,75 +363,29 @@ def read_grid(grid: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     )
 
 
-def contains(polygon: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    inside = np.zeros(x.shape, dtype=bool)
-    for (x1, y1), (x2, y2) in zip(polygon, np.roll(polygon, -1, axis=0), strict=True):
-        if y1 != y2:
-            crosses = (y1 > y) != (y2 > y)
-            inside ^= crosses & (x < (x2 - x1) * (y - y1) / (y2 - y1) + x1)
-    return inside
+def alpha_at(alpha: np.ndarray, frame: Frame, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    x, y = frame.project(lon, lat)
+    known = np.isfinite(x) & (np.abs(x) <= 1) & (np.abs(y) <= 1)
+    x, y = np.where(known, x, 0), np.where(known, y, 0)
+    return np.where(known, read_grid(alpha, (x + 1) / 2, (y + 1) / 2), 0)
 
 
 def apply(entry: Entry, lon: np.ndarray, lat: np.ndarray, pixels: np.ndarray) -> np.ndarray:
-    """What the viewer computes, without its care for the pixels of the outlines."""
-    x, y = entry.frame.project(lon, lat)
-    known = np.isfinite(x) & (np.abs(x) <= 1) & (np.abs(y) <= 1)
-    x, y = np.where(known, x, 0), np.where(known, y, 0)
-    alpha = np.where(known, read_grid(entry.alpha, (x + 1) / 2, (y + 1) / 2), 0)
-    result = np.zeros((*x.shape, 4))
-    owner = piece_of(entry, x, y)
-    for number, piece in enumerate(entry.pieces):
-        here = (owner == number) & (alpha > 0)
-        if not here.any():
-            continue
-        left, bottom, right, top = piece.box
-        values = read_grid(
-            piece.grid, (x[here] - left) / (right - left), (y[here] - bottom) / (top - bottom)
-        )
+    """What the viewer computes: corrected colours, then opacity from 0 to 1."""
+    result = np.zeros((*lon.shape, 4))
+    alpha = alpha_at(entry.alpha, entry.frame, lon, lat)
+    here = alpha > 0
+    if here.any():
+        x, y = entry.frame.project(lon[here], lat[here])
+        left, bottom, right, top = entry.box
+        values = read_grid(entry.grid, (x - left) / (right - left), (y - bottom) / (top - bottom))
         correction, level = values[:, :3], values[:, 3:]
         source = np.where(pixels[here][:, 3:] > 128, pixels[here][:, :3], level)
         after = level + correction
-        result[here, :3] = np.clip(
-            after + contrast_gain(level, after) * (source - level), 0, 255
-        )
+        shown = after + contrast_gain(level, after) * (source - level)
+        result[here, :3] = np.clip(shown, 0, 255)
     result[..., 3] = alpha
     return result
-
-
-def piece_of(entry: Entry, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Piece containing each point.
-
-    Unlisted combinations of outlines take the closest one; between pieces
-    inside the same outlines, the nearest box is the right one.
-    """
-    inside = [contains(polygon, x, y) for polygon in entry.shapes]
-    owner = np.zeros(x.shape, dtype=int)
-    if not entry.pieces or not inside:
-        return owner
-    combinations, codes = np.unique(
-        np.stack(inside, axis=-1).reshape(-1, len(inside)), axis=0, return_inverse=True
-    )
-    codes = codes.reshape(x.shape)
-    for code, combination in enumerate(combinations):
-        members = set(np.flatnonzero(combination).tolist())
-        differences = [
-            min(len(members ^ set(shapes)) for shapes in piece.shapes) for piece in entry.pieces
-        ]
-        candidates = np.flatnonzero(np.array(differences) == min(differences))
-        here = codes == code
-        if len(candidates) == 1:
-            owner[here] = candidates[0]
-            continue
-        distances = [box_distance(entry.pieces[n].box, x[here], y[here]) for n in candidates]
-        owner[here] = candidates[np.argmin(distances, axis=0)]
-    return owner
-
-
-def box_distance(
-    box: tuple[float, float, float, float], x: np.ndarray, y: np.ndarray
-) -> np.ndarray:
-    left, bottom, right, top = box
-    return np.maximum(np.maximum(left - x, x - right), np.maximum(bottom - y, y - top))
 
 
 def pan_starrs_relief(pixels: np.ndarray, pixel_arcsec: float) -> np.ndarray:
@@ -668,7 +415,7 @@ class Halo:
 
 
 class Workshop:
-    """Blends groups one after the other, each over the result of the lower slots."""
+    """Blends pictures one after the other, each over what lies underneath."""
 
     def __init__(self, fetch: Fetch, surveys: dict[str, DeepSurvey]) -> None:
         self.fetch = fetch
@@ -686,19 +433,24 @@ class Workshop:
         order = order_for(pixel_arcsec, finest)
         image = sample(self.fetch, root, extension, order, lon, lat)[..., :3].astype(float)
         for halo in halos:
-            strength = halo_strength(halo, lon, lat)
+            strength = alpha_at(halo.strength, halo.frame, lon, lat)
             if strength.any():
                 root, extension, finest = PAN_STARRS
                 seen = sample(self.fetch, root, extension, order, lon, lat)
                 relief = pan_starrs_relief(seen, pixel_arcsec)
                 image += (relief - image) * strength[..., None]
         for entry in below:
-            pixels = self.pixels(entry.slot, pixel_arcsec, lon, lat)
+            if not alpha_at(entry.alpha, entry.frame, lon, lat).any():
+                continue
+            if entry.picture is None:
+                pixels = self.survey_pixels(entry.slot, pixel_arcsec, lon, lat)
+            else:
+                pixels = self.picture_pixels(entry.picture, entry.frame, lon, lat)
             blended = apply(entry, lon, lat, pixels)
             image += (blended[..., :3] - image) * blended[..., 3:]
         return image
 
-    def pixels(
+    def survey_pixels(
         self, slot: str, pixel_arcsec: float, lon: np.ndarray, lat: np.ndarray
     ) -> np.ndarray:
         order = order_for(pixel_arcsec, FINEST_ORDER)
@@ -709,187 +461,50 @@ class Workshop:
             pixels[ndimage.binary_opening(white, iterations=2)] = 0
         return pixels
 
-    # Outlines of the pictures, in the frame of their group.
-    def shapes(self, group: Group, frame: Frame) -> tuple[list[np.ndarray], list[float], list[float]]:
-        shapes: list[np.ndarray] = []
-        bands: list[float] = []
-        sizes: list[float] = []
-        for picture in group.pictures:
-            corners = np.column_stack(frame.project(*picture.corners.T))
-            area = 0.5 * abs(
-                np.dot(corners[:, 0], np.roll(corners[:, 1], 1))
-                - np.dot(corners[:, 1], np.roll(corners[:, 0], 1))
-            )
-            size = math.sqrt(area)
-            twin = next(
-                (
-                    n
-                    for n, other in enumerate(shapes)
-                    if len(other) == len(corners)
-                    and np.hypot(*(other - corners).T).max() < 0.01 * size
-                ),
-                None,
-            )
-            if twin is not None:
-                gap = float(np.hypot(*(shapes[twin] - corners).T).max())
-                bands[twin] = max(bands[twin], gap)
-                continue
-            shapes.append(corners)
-            bands.append(0.0)
-            sizes.append(size)
-            if len(group.pictures) == 1 or len(corners) != 4:
-                continue
-            preview = read_pixels(
-                self.fetch(f"{PICTURE_PREVIEWS[group.slot]}/{picture.name}.jpg")
-            )
-            if preview is None:
-                continue
-            for polygon in empty_corners(preview):
-                shapes.append(from_picture(corners, polygon))
-                bands.append(1.5 * size / max(preview.shape[:2]))
-                sizes.append(0.0)
-        return shapes, bands, sizes
+    def picture_pixels(
+        self, picture: dict[str, Any], frame: Frame, lon: np.ndarray, lat: np.ndarray
+    ) -> np.ndarray:
+        """Pixels of the preview of a picture, at its measured place."""
+        address = f"{AGENCIES[picture['site']].images}/screen/{picture['id']}.jpg"
+        image = read_pixels(self.fetch(address))
+        result = np.zeros((*lon.shape, 4), dtype=np.float32)
+        if image is None:
+            return result
+        across, down = picture["across"], picture["down"]
+        placement = Placement(frame.ra, frame.dec, frame.half, across, down, 0, 0.0, 0.0, "")
+        place = picture_place(placement, lon, lat)
+        height, width = image.shape[:2]
+        inside = ((place >= 0) & (place < 1)).all(axis=-1)
+        columns = np.clip((place[inside][:, 0] * width).astype(int), 0, width - 1)
+        rows = np.clip((place[inside][:, 1] * height).astype(int), 0, height - 1)
+        result[inside] = image[rows, columns]
+        return result
 
     def blend(
-        self, group: Group, below: Sequence[Entry]
+        self, slot: str, picture: dict[str, Any], below: Sequence[Entry]
     ) -> tuple[Entry, Halo | None] | None:
-        frame = Frame(group.ra, group.dec, group.radius * 1.03)
-        shapes, bands, sizes = self.shapes(group, frame)
-        typical = float(np.median([size for size in sizes if size > 0]))
-        count = int(np.clip(2 / (max(typical, 0.12) / 130), 260, 1000))
-        x, y = frame.grid(count)
+        frame = Frame(picture["ra"], picture["dec"], picture["half"])
+        x, y = frame.grid(PICTURE_RASTER)
         lon, lat = frame.sky(x, y)
-        pixel = 2 * frame.half / (count - 1) * 3600
-        pixels = self.pixels(group.slot, pixel, lon, lat)
-
-        inside = [contains(polygon, x, y) for polygon in shapes]
-        in_pictures = np.any([m for m, s in zip(inside, sizes, strict=True) if s > 0], axis=0)
-        observed = (pixels[..., 3] > 128) & ndimage.binary_dilation(in_pictures)
-        dark = ndimage.maximum_filter(pixels[..., :3].max(axis=-1), 5) <= 5
-        outside, _ = ndimage.label(np.pad(~observed | dark, 1, constant_values=True))
-        outside = outside[1:-1, 1:-1] == outside[0, 0]
-        observed &= ~(outside & ndimage.binary_opening(dark, iterations=2))
-        observed = ndimage.binary_opening(observed)
-        if observed.sum() < 200:
-            return None
-
-        combinations, labels = np.unique(
-            np.stack(inside, axis=-1).reshape(-1, len(inside)), axis=0, return_inverse=True
-        )
-        labels = np.where(observed, labels.reshape(x.shape), -1)
-        large = set_thin_pieces_apart(labels)
-        if not (large >= 0).any():
-            large = labels
-        scale = np.zeros(x.shape)
-        for mask, size in zip(inside, sizes, strict=True):
-            scale = np.where(mask, np.maximum(scale, size), scale)
-        scale = np.where(scale > 0, scale, typical) * (count - 1) / 2
-
-        halo = self.halo(group, frame, observed, typical)
-        target = self.background(lon, lat, pixel, below, [halo] if halo else [])
-        entry = self.correct(
-            group.slot, frame, pixels, observed, large, scale, target,
-            [np.flatnonzero(combination).tolist() for combination in combinations],
-        )
-        entry.shapes, entry.bands = shapes, bands
-        small = []
-        for label in np.setdiff1d(np.unique(labels), np.unique(large)):
-            # Two strips far apart may lie inside the same outlines.
-            parts, count_parts = ndimage.label(labels == label, np.ones((3, 3)))
-            for part, extent in enumerate(ndimage.find_objects(parts), 1):
-                inside_part = np.pad(parts[extent] == part, 1)
-                thickness = float(ndimage.distance_transform_edt(inside_part).max())
-                if inside_part.sum() >= 6 or count_parts == 1:
-                    small.append((thickness, int(label), _box(parts == part, 2)))
-        for thickness, label, window in sorted(small, key=lambda item: -item[0]):
-            box = (x[window].min(), y[window].min(), x[window].max(), y[window].max())
-            members = np.flatnonzero(combinations[label]).tolist()
-            half_width = max(thickness - 0.5, 0.5) * 2 / (count - 1)
-            piece = self.small_piece(entry, members, box, half_width)
-            if piece is not None:
-                entry.pieces.append(piece)
-        return entry, halo
-
-    def small_piece(
-        self,
-        entry: Entry,
-        members: list[int],
-        box: tuple[float, float, float, float],
-        half_width: float,
-    ) -> Piece | None:
-        """Correction of a sliver or a tiny picture, continuous with what surrounds it."""
-        margin = 5 * half_width
-        left, bottom, right, top = box
-        left, bottom, right, top = left - margin, bottom - margin, right + margin, top + margin
-        step = max(half_width / 7, max(right - left, top - bottom) / 900)
-        finest = PIXEL_ORDER_9_ARCSEC / 2 ** (FINEST_ORDER - 9) / 3600 / entry.frame.half
-        step = max(step, finest)
-        across = max(8, int((right - left) / step))
-        upward = max(8, int((top - bottom) / step))
-        y, x = np.meshgrid(
-            np.linspace(bottom, top, upward), np.linspace(left, right, across), indexing="ij"
-        )
-        lon, lat = entry.frame.sky(x, y)
-        pixels = self.pixels(entry.slot, step * entry.frame.half * 3600, lon, lat)
-        inside = np.stack([contains(polygon, x, y) for polygon in entry.shapes], axis=-1)
-        wanted = np.isin(np.arange(len(entry.shapes)), members)
+        pixel = 2 * frame.half / (PICTURE_RASTER - 1) * 3600
+        pixels = self.picture_pixels(picture, frame, lon, lat)
         observed = pixels[..., 3] > 128
-        mine = (inside == wanted).all(axis=-1) & observed
-        mine &= (x > box[0]) & (x < box[2]) & (y > box[1]) & (y < box[3])
-        known = np.zeros(x.shape, dtype=bool)
-        for piece in entry.pieces:
-            for shapes in piece.shapes:
-                known |= (inside == np.isin(np.arange(len(entry.shapes)), shapes)).all(axis=-1)
-        known &= observed
-        if mine.sum() < 30 or known.sum() < 30:
+        size = math.sqrt(observed.sum())
+        observed &= ~empty_border(pixels[..., :3], observed)
+        observed = ndimage.binary_opening(observed)
+        if observed.sum() < 0.1 * size**2 or size < 12:
             return None
-        labels = np.where(mine, 1, np.where(known, 0, -1))
-        blended = apply(entry, lon, lat, pixels)[..., :3]
-        image = np.where(mine[..., None], pixels[..., :3], blended).astype(float)
-        image = clean_borders(image, labels)
-        close = smooth_inside(image, labels, 1.5)
-        width = half_width / step
-        weight = blur(known.astype(float), 2 * width) + 1e-6
-        around = blur(close * known[..., None], 2 * width) / weight[..., None]
-        depth = ndimage.distance_transform_edt(np.pad(mine, 1)).max()
-        pull = np.where(mine, PULL / (INNER_REACH * 2 * depth) ** 2, 1e3)
-        target = np.where(mine[..., None], around, close)
-        # What surrounds the piece is settled: only its nearest pixels matter.
-        frontier = ndimage.binary_dilation(mine, iterations=2)
-        correction = solve_correction(np.where(frontier, labels, -1), close, target, pull)
-        sigma = max(1.5, 0.2 * depth)
-        level = smooth_inside(image, labels, sigma)
-        return self.compact(labels == 1, x, y, correction, level, 1.5 * sigma * step, members, 14)
-
-    @staticmethod
-    def compact(
-        mask: np.ndarray,
-        x: np.ndarray,
-        y: np.ndarray,
-        correction: np.ndarray,
-        level: np.ndarray,
-        cell: float,
-        members: list[int],
-        most: int,
-    ) -> Piece:
-        """Keep a small grid of the correction and level of one piece."""
-        window = _box(mask, 1)
-        left, right = x[window].min(), x[window].max()
-        bottom, top = y[window].min(), y[window].max()
-        across = int(np.clip(math.ceil((right - left) / cell) + 1, 2, most))
-        upward = int(np.clip(math.ceil((top - bottom) / cell) + 1, 2, most))
-        row, column = np.nonzero(mask)
-        if len(row) > 30_000:
-            chosen = np.random.default_rng(0).choice(len(row), 30_000, replace=False)
-            row, column = row[chosen], column[chosen]
-        grid = fit_grid(
-            (x[row, column] - left) / (right - left),
-            (y[row, column] - bottom) / (top - bottom),
-            np.concatenate([correction[row, column], level[row, column]], axis=1),
-            across,
-            upward,
+        halo = self.halo(frame, observed, size) if frame.dec > -29.5 else None
+        target = self.background(lon, lat, pixel, below, [halo] if halo else [])
+        covered = np.zeros(lon.shape)
+        for other in below:
+            covered = np.maximum(covered, alpha_at(other.alpha, other.frame, lon, lat))
+        brightest = BRIGHTEST_TARGET + (BRIGHTEST_PICTURE - BRIGHTEST_TARGET) * covered
+        entry = self.correct(
+            slot, frame, pixels, observed, size, target, brightest[..., None]
         )
-        return Piece([members], (left, bottom, right, top), grid)
+        entry.picture = picture
+        return entry, halo
 
     def correct(
         self,
@@ -897,73 +512,70 @@ class Workshop:
         frame: Frame,
         pixels: np.ndarray,
         observed: np.ndarray,
-        labels: np.ndarray,
-        scale: np.ndarray,
+        size: float,
         background: np.ndarray,
-        combinations: list[list[int]],
-        brightest: float = BRIGHTEST_TARGET,
+        brightest: np.ndarray | float = BRIGHTEST_TARGET,
+        damaged: np.ndarray | None = None,
     ) -> Entry:
-        count = len(labels)
-        # Pieces set apart are measured later: here they are gaps to bridge.
-        apart = observed & (labels < 0)
-        observed = labels >= 0
-        typical = float(np.median(scale[observed]))
+        """Grids of one picture whose typical side is given in raster pixels."""
+        count = len(observed)
         # Narrow gaps between two halves of a picture are filled.
-        reach = max(2, int(0.05 * typical))
+        reach = max(2, int(0.05 * size))
         filled = ndimage.binary_closing(np.pad(observed, reach + 2), iterations=reach)
-        filled = filled[reach + 2 : -reach - 2, reach + 2 : -reach - 2] | observed | apart
+        filled = filled[reach + 2 : -reach - 2, reach + 2 : -reach - 2] | observed
         filled = ndimage.binary_fill_holes(filled)
-        image = clean_borders(pixels[..., :3].astype(float), labels)
+        if damaged is not None:
+            filled &= ~damaged
         rows, columns = ndimage.distance_transform_edt(
             ~observed, return_distances=False, return_indices=True
         )
-        holes = filled & ~observed
-        labels = np.where(holes, labels[rows, columns], labels)
-        image = np.where(holes[..., None], image[rows, columns], image)
-        close = smooth_inside(image, labels, 2.0)
-        image = np.where(holes[..., None], close, image)
-
+        image = pixels[..., :3].astype(float)[rows, columns]
+        close = smooth_inside(image, filled, 2.0)
         depth = ndimage.distance_transform_edt(np.pad(filled, 1))[1:-1, 1:-1]
-        weight = blur(filled.astype(float), 0.06 * typical)[..., None] + 1e-6
-        own = blur(np.where(filled[..., None], close, 0), 0.06 * typical) / weight
-        target = calm(blur(background, 0.06 * typical), own.mean(axis=-1, keepdims=True), brightest)
-        pull = PULL / (INNER_REACH * scale) ** 2
-        pull += np.exp(-depth / (EDGE_REACH * scale)) / (0.13 * scale) ** 2
-        correction = solve_correction(labels, close, target, pull)
-        # A small piece needs finer grids than the pictures around it.
-        extents = {}
-        for label in np.unique(labels[labels >= 0]):
-            window = _box(labels == label, 0)
-            thickness = ndimage.distance_transform_edt(np.pad(labels[window] == label, 1)).max()
-            size = float(np.median(scale[labels == label]))
-            extents[int(label)] = min(size, 3.0 * float(thickness))
-        level = smooth_inside(
-            image, labels, {label: max(2.0, 0.05 * size) for label, size in extents.items()}
-        )
-
-        grain = (image.mean(axis=-1) - blur(image.mean(axis=-1), 0.01 * typical + 2))[observed]
+        own = smooth_inside(image, filled, 0.06 * size)
+        target = calm(blur(background, 0.06 * size), own.mean(axis=-1, keepdims=True), brightest)
+        border = min(size, WIDEST_BORDER_DEG / frame.half * (count - 1) / 2)
+        pull = np.full(filled.shape, PULL / (INNER_REACH * size) ** 2)
+        pull += np.exp(-depth / (EDGE_REACH * border)) / (0.13 * border) ** 2
+        correction = solve_correction(filled, close, target, pull)
+        level = smooth_inside(image, filled, max(2.0, 0.05 * size))
+        lift = SHADOW_LIFT * np.maximum(0, HIGHLIGHT - level.max(axis=-1, keepdims=True))
+        correction = np.minimum(correction, lift)
+        if slot in OWN_HUES:
+            # Lighter or darker, but not tinted: white stars stay white.
+            light = level.mean(axis=-1, keepdims=True)
+            change = correction.mean(axis=-1, keepdims=True)
+            correction = level * np.maximum(change / (light + 1), -0.95)
+        grain = (image.mean(axis=-1) - blur(image.mean(axis=-1), 0.01 * size + 2))[observed]
         starry = float(grain.std() / (image[observed].mean() + 5))
-        fade = self.fade(filled, depth, scale, typical, level + correction, background, starry)
+        fade = self.fade(filled, depth, border, level + correction, background, starry)
         alpha = smoothstep(fade) * filled
 
         x, y = frame.grid(count)
-        pieces = []
-        for label in np.unique(labels[labels >= 0]):
-            mask = labels == label
-            cell = max(5.0, 0.075 * extents[int(label)]) * 2 / (count - 1)
-            pieces.append(
-                self.compact(mask, x, y, correction, level, cell, combinations[label], 28)
-            )
-        nodes = int(np.clip(math.ceil(2 / (0.035 * typical * 2 / (count - 1))), 24, 240))
+        row, column = np.nonzero(filled)
+        left, right = x[row, column].min(), x[row, column].max()
+        bottom, top = y[row, column].min(), y[row, column].max()
+        cell = 0.1 * size * 2 / (count - 1)
+        if len(row) > 30_000:
+            chosen = np.random.default_rng(0).choice(len(row), 30_000, replace=False)
+            row, column = row[chosen], column[chosen]
+        grid = fit_grid(
+            (x[row, column] - left) / (right - left),
+            (y[row, column] - bottom) / (top - bottom),
+            np.concatenate([correction[row, column], level[row, column]], axis=1),
+            int(np.clip(math.ceil((right - left) / cell) + 1, 3, 28)),
+            int(np.clip(math.ceil((top - bottom) / cell) + 1, 3, 28)),
+        )
+        nodes = int(np.clip(math.ceil(2 / (0.05 * size * 2 / (count - 1))), 20, 240))
         node_x, node_y = np.meshgrid(np.linspace(0, 1, nodes), np.linspace(0, 1, nodes))
-        return Entry(slot, frame, np.clip(read_grid(alpha, node_x, node_y), 0, 1), pieces=pieces)
+        opacity = np.clip(read_grid(alpha, node_x, node_y), 0, 1)
+        return Entry(slot, frame, opacity, (left, bottom, right, top), grid)
 
     @staticmethod
     def fade(
         filled: np.ndarray,
         depth: np.ndarray,
-        scale: np.ndarray,
-        typical: float,
+        size: float,
         corrected: np.ndarray,
         background: np.ndarray,
         starry: float,
@@ -973,18 +585,19 @@ class Workshop:
         A dark picture on a bright nebula needs more: a wider and rounder fade,
         which lasts longer where the picture looks like what surrounds it.
         """
-        light = blur(np.where(filled, corrected.mean(axis=-1), 0), 0.04 * typical)
-        light /= blur(filled.astype(float), 0.04 * typical) + 1e-6
-        around = blur(background.mean(axis=-1), 0.06 * typical)
-        border = filled & (depth < 0.3 * scale)
+        light = blur(np.where(filled, corrected.mean(axis=-1), 0), 0.04 * size)
+        light /= blur(filled.astype(float), 0.04 * size) + 1e-6
+        around = blur(background.mean(axis=-1), 0.06 * size)
+        border = filled & (depth < 0.3 * size)
         gap = np.abs(light - around)
         contrast = float(smoothstep((np.median(gap[border]) - 25) / 60))
         # The dark sky between the stars of a cluster is everywhere unlike a burnt
         # background: round, but no smaller.
         shrink = 0.0 if starry > 0.3 else contrast
-        fade = np.clip(depth / ((FEATHER + 0.16 * shrink) * scale), 0, 1)
+        fade = np.clip(depth / ((FEATHER + 0.16 * shrink) * size), 0, 1)
         # The blurred outline has no corner: neither has the fade.
-        reach = (0.09 + (0.16 if starry > 0.3 else 0.11) * contrast) * typical
+        # Sharp stars over a blurred field would draw it, whatever the contrast.
+        reach = (0.25 if starry > 0.3 else 0.09 + 0.11 * contrast) * size
         margin = int(3 * reach) + 2
         rounded = blur(np.pad(filled, margin).astype(float), reach)
         rounded = rounded[margin:-margin, margin:-margin]
@@ -993,20 +606,12 @@ class Workshop:
             low, high = np.percentile(gap[border], [15, 85])
             likeness = np.clip((high - gap) / max(high - low, 1e-3), 0, 1)
             fade = np.clip(fade * (1 + shrink * (0.9 * likeness - 0.4)), 0, 1)
-        fade = blur(fade, 0.03 * typical)
-        return np.minimum(fade, np.clip((depth - 1.5) / np.maximum(3, 0.04 * scale), 0, 1))
+        fade = blur(fade, 0.03 * size)
+        return np.minimum(fade, np.clip((depth - 1.5) / max(3.0, 0.04 * size), 0, 1))
 
-    def halo(
-        self,
-        group: Group,
-        frame: Frame,
-        observed: np.ndarray,
-        typical: float,
-    ) -> Halo | None:
+    def halo(self, frame: Frame, observed: np.ndarray, side: float) -> Halo | None:
         """Only around pictures laid on a burnt background that Pan-STARRS can replace."""
-        if group.dec < -29.5:
-            return None
-        size = typical * frame.half
+        size = side * 2 / (len(observed) - 1) * frame.half
         around = Frame(frame.ra, frame.dec, frame.half + 1.3 * size)
         count = 300
         x, y = around.grid(count)
@@ -1033,6 +638,11 @@ class Workshop:
             return None
         if np.median(light[ring]) < 45:
             return None
+        relief = pan_starrs_relief(seen, step).mean(axis=-1)
+        smooth = blur(relief, 2)
+        clouds = smooth - blur(relief, 0.05 * count)
+        if clouds[ring].std() < (relief - smooth)[ring].std():
+            return None
         strength = burnt * np.exp(-((distance / 0.55) ** 2)) * blur(usable.astype(float), 3)
         nodes = 72
         node_x, node_y = np.meshgrid(np.linspace(0, 1, nodes), np.linspace(0, 1, nodes))
@@ -1040,60 +650,97 @@ class Workshop:
         strength *= smoothstep(edge / 0.15)
         return Halo(around, np.clip(read_grid(strength, node_x, node_y), 0, 1))
 
-    def whole_survey(self, slot: str, below: Sequence[Entry], frame: Frame, size: float) -> Entry | None:
-        """A survey without inner outlines: only its border and its level matter."""
+    def survey_part(
+        self, slot: str, below: Sequence[Entry], frame: Frame, size_deg: float
+    ) -> Entry | None:
+        """Part of a survey: only its border and its level matter."""
         count = 560
         x, y = frame.grid(count)
         lon, lat = frame.sky(x, y)
         pixel = 2 * frame.half / (count - 1) * 3600
-        pixels = self.pixels(slot, pixel, lon, lat)
+        pixels = self.survey_pixels(slot, pixel, lon, lat)
         observed = ndimage.binary_opening(pixels[..., 3] > 128)
+        damaged = None
         if slot == "euclid-dr1":
             # The last arcminute is seen by few exposures and full of noise.
             observed = ndimage.binary_erosion(observed, iterations=3, border_value=1)
+        if slot in EUCLID_DAMAGE:
+            finer = 4
+            sky = frame.sky(*frame.grid(finer * (count - 1) + 1))
+            closer = self.survey_pixels(slot, pixel / finer, *sky)
+            seen = closer[..., 3] > 128
+            # The border of a gap, even a narrow one, is full of cosmic rays.
+            gaps = ndimage.binary_opening(~seen, iterations=2)
+            damaged = EUCLID_DAMAGE[slot](closer[..., :3], seen)
+            damaged |= ndimage.binary_dilation(gaps, iterations=12)
+            damaged = ndimage.maximum_filter(damaged, finer + 1)[::finer, ::finer]
+            observed &= ~damaged
         if observed.sum() < 50:
             return None
-        labels = np.where(observed, 0, -1)
-        scale = np.full(x.shape, size / frame.half * (count - 1) / 2)
+        size = size_deg / frame.half * (count - 1) / 2
         background = self.background(lon, lat, pixel, below, [])
-        brightest = BRIGHTEST_STARLIGHT if slot == "phat" else BRIGHTEST_TARGET
+        brightest = BRIGHTEST_STARLIGHT if slot in STARLIGHT else BRIGHTEST_TARGET
         return self.correct(
-            slot, frame, pixels, observed, labels, scale, background, [[]], brightest
+            slot, frame, pixels, observed, size, background, brightest, damaged
         )
+
+
+def empty_border(pixels: np.ndarray, observed: np.ndarray) -> np.ndarray:
+    """Black or white areas that touch the border: no camera covered them."""
+    dark = ndimage.maximum_filter(pixels.max(axis=-1), 5) <= 6
+    white = ndimage.minimum_filter(pixels.min(axis=-1), 5) >= 250
+    empty = np.zeros(observed.shape, dtype=bool)
+    for blank in (dark, white):
+        blank = ndimage.binary_opening(blank & observed, iterations=2)
+        labels, _ = ndimage.label(np.pad(blank | ~observed, 1, constant_values=True))
+        empty |= blank & (labels[1:-1, 1:-1] == labels[0, 0])
+    return empty
+
+
+def subtracted_areas(pixels: np.ndarray, observed: np.ndarray) -> np.ndarray:
+    """Objects from which Euclid took away more than the sky.
+
+    Its processing takes the glow of a large galaxy for the light of the sky:
+    whole panels of it turn green or black. The sky itself has everywhere the
+    same level, so whatever is darker betrays them, and the whole object goes.
+    So do the outskirts seen in one colour only, full of cosmic rays.
+    """
+    sky = np.array(EUCLID_SKY)
+    values = np.where(observed[..., None], pixels, sky).astype(np.float32)
+    calm_values = np.stack([ndimage.median_filter(plane, 3) for plane in np.moveaxis(values, -1, 0)])
+    holes = (calm_values < 0.72 * sky[:, None, None]).any(axis=0)
+    glow = (np.abs(blur(values, 1.5) - sky) > 6).any(axis=-1)
+    labels, number = ndimage.label(glow | holes)
+    size = np.bincount(labels[holes], minlength=number + 1)
+    size[0] = 0
+    damaged = ndimage.binary_dilation((size >= 4)[labels], iterations=4)
+    # The pieces of one galaxy are joined together.
+    joined = ndimage.binary_closing(np.pad(damaged, 12), iterations=12)[12:-12, 12:-12]
+    return ndimage.binary_fill_holes(joined)
+
+
+def painted_gaps(pixels: np.ndarray, observed: np.ndarray) -> np.ndarray:
+    """Fields without images, often around a very bright star, left in opaque black."""
+    black = observed & (pixels.max(axis=-1) <= 6)
+    gaps = ndimage.binary_opening(black, iterations=2)
+    # Wide enough for the grid of opacities, which is coarser.
+    return ndimage.binary_dilation(gaps, iterations=12)
+
+
+#: What to look for in the surveys of Euclid, closely enough to see it.
+EUCLID_DAMAGE = {
+    "euclid-dr1": subtracted_areas,
+    "euclid-south": painted_gaps,
+    "euclid-north": painted_gaps,
+}
 
 
 def burnt_areas(background: np.ndarray, pixel_arcsec: float) -> np.ndarray:
     return smoothstep((blur(background.min(axis=-1), 40 / pixel_arcsec) - 150) / 55)
 
 
-def halo_strength(halo: Halo, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
-    x, y = halo.frame.project(lon, lat)
-    known = np.isfinite(x) & (np.abs(x) <= 1) & (np.abs(y) <= 1)
-    x, y = np.where(known, x, 0), np.where(known, y, 0)
-    return np.where(known, read_grid(halo.strength, (x + 1) / 2, (y + 1) / 2), 0)
-
-
-def from_picture(corners: np.ndarray, polygon: np.ndarray) -> np.ndarray:
-    """Polygon given in shares of a picture, placed between its four corners.
-
-    The index turns around the picture from its bottom left corner.
-    """
-    bottom_left, bottom_right, top_right, top_left = corners
-    across, down = polygon[:, :1], polygon[:, 1:]
-    top = top_left + (top_right - top_left) * across
-    bottom = bottom_left + (bottom_right - bottom_left) * across
-    return top + (bottom - top) * down
-
 
 # --- All the collections ------------------------------------------------------
-
-
-@dataclass
-class Job:
-    slot: str
-    group: Group | None
-    frame: Frame
-    size: float
 
 
 def frame_of_cells(cells: np.ndarray, order: int, margin_deg: float) -> Frame:
@@ -1115,28 +762,49 @@ def coverage_cells(survey: dict[str, Any], order: int) -> np.ndarray:
     return cells_at_order(moc, order)
 
 
-def jobs_for(fetch: Fetch, survey: DeepSurvey, verified: dict[str, Any]) -> list[Job]:
-    if survey.slot in PICTURE_INDEX:
-        covered = coverage_cells(verified, 10)
-        grid = HEALPix(nside=1 << 10, order="nested")
-        lon, lat = grid.healpix_to_lonlat(covered)
-        centres = unit_vectors(lon.to_value(u.deg), lat.to_value(u.deg))
-        jobs = []
-        for group in group_pictures(survey.slot, list_pictures(fetch, survey, covered)):
-            middle = unit_vectors(np.array(group.ra), np.array(group.dec))
-            # Pictures whose position was refused are not shown at all.
-            apart = np.degrees(np.arccos(np.clip(centres @ middle, -1, 1)).min())
-            if apart < group.radius + 0.05:
-                frame = Frame(group.ra, group.dec, group.radius)
-                jobs.append(Job(survey.slot, group, frame, group.radius))
-        return jobs
+def survey_frames(survey: DeepSurvey, verified: dict[str, Any]) -> list[tuple[Frame, float]]:
+    """Parts of a survey blended separately, and the size that rules their look."""
     if survey.pictures:
-        frame = frame_of_cells(coverage_cells(verified, 8), 8, 0.02)
-        return [Job(survey.slot, None, frame, 0.2)]
+        fields = split_pictures(coverage_cells(verified, 8), 8)
+        return [(frame_of_cells(cells, 8, 0.02), FIELD_SIZES.get(survey.slot, 0.2)) for cells in fields]
     return [
-        Job(survey.slot, None, frame_of_cells(np.array([cell]), SURVEY_ORDER, 0.25), 0.3)
+        (frame_of_cells(np.array([cell]), SURVEY_ORDER, 0.25), FIELD_SIZES.get(survey.slot, 0.3))
         for cell in coverage_cells(verified, SURVEY_ORDER)
     ]
+
+
+def slot_of(picture: dict[str, Any]) -> str:
+    """Pictures as sharp as those of a space telescope are laid over everything."""
+    return "space" if picture["star_arcsec"] <= 0.4 else "ground"
+
+
+def stacks(pictures: Sequence[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Pictures that touch each other, from the bottom to the top of each stack."""
+    frames = [Frame(item["ra"], item["dec"], item["half"]) for item in pictures]
+    centres = unit_vectors(np.array([f.ra for f in frames]), np.array([f.dec for f in frames]))
+    halves = np.array([frame.half for frame in frames])
+    owner = list(range(len(pictures)))
+
+    def root(item: int) -> int:
+        while owner[item] != item:
+            owner[item] = owner[owner[item]]
+            item = owner[item]
+        return item
+
+    for i in range(len(pictures)):
+        apart = np.degrees(np.arccos(np.clip(centres @ centres[i], -1, 1)))
+        for j in np.flatnonzero(apart < halves + halves[i]):
+            owner[root(i)] = root(int(j))
+    groups: dict[int, list[int]] = {}
+    for item in range(len(pictures)):
+        groups.setdefault(root(item), []).append(item)
+
+    def height(item: int) -> tuple[bool, int, float]:
+        picture = pictures[item]
+        fineness = sum(picture["star_arcsec"] >= limit for limit in STAR_CLASSES)
+        return not picture.get("grey", False), -fineness, -float(halves[item])
+
+    return [[pictures[i] for i in sorted(items, key=height)] for items in groups.values()]
 
 
 _workshop: Workshop | None = None
@@ -1147,28 +815,44 @@ def _start_worker(cache: Path | None) -> None:
     _workshop = Workshop(Downloader(cache), {survey.slot: survey for survey in DEEP_SURVEYS})
 
 
-def _run(job: Job, below: list[Entry]) -> tuple[Entry, Halo | None] | None:
+def _blend_stack(
+    slot: str, pictures: list[dict[str, Any]], lower: list[Entry]
+) -> tuple[list[Entry], list[Halo]]:
     assert _workshop is not None
-    if job.group is not None:
-        return _workshop.blend(job.group, below)
-    entry = _workshop.whole_survey(job.slot, below, job.frame, job.size)
-    return (entry, None) if entry else None
+    entries: list[Entry] = []
+    halos: list[Halo] = []
+    for picture in pictures:
+        frame = Frame(picture["ra"], picture["dec"], picture["half"])
+        below = [entry for entry in [*lower, *entries] if _near(entry.frame, frame)]
+        result = _workshop.blend(slot, picture, below)
+        if result is not None:
+            entries.append(result[0])
+            halos += [result[1]] if result[1] is not None else []
+    return entries, halos
+
+
+def _blend_part(slot: str, frame: Frame, size: float, lower: list[Entry]) -> Entry | None:
+    assert _workshop is not None
+    return _workshop.survey_part(slot, lower, frame, size)
 
 
 def _near(first: Frame, second: Frame) -> bool:
     a = unit_vectors(np.array(first.ra), np.array(first.dec))
     b = unit_vectors(np.array(second.ra), np.array(second.dec))
     apart = math.degrees(math.acos(float(np.clip(a @ b, -1, 1))))
-    return apart < 1.5 * (first.half + second.half)
+    return apart < 1.42 * (first.half + second.half)
 
 
 # --- Files read by the viewer -------------------------------------------------
 
 MAGIC = b"SKYB"
-# Grids go beyond 0-255 where they continue a slope outside their piece.
+# Grids go beyond 0-255 where they continue a slope outside the picture.
 VALUE_STEP = 1.6
 CORRECTION_ZERO = 128
 LEVEL_ZERO = 48
+PICTURE_KEYS = (
+    "site", "id", "title", "credit", "scale", "size", "halving", "across", "down"
+)
 
 
 def _pack(plane: np.ndarray) -> bytes:
@@ -1195,24 +879,16 @@ def encode(entries: Sequence[Entry | Halo]) -> bytes:
         chunks.append(_pack(grid * 255))
         if isinstance(entry, Entry):
             record["slot"] = entry.slot
-            record["shapes"] = [np.round(shape, 6).ravel().tolist() for shape in entry.shapes]
-            record["bands"] = [round(band, 6) for band in entry.bands]
-            record["pieces"] = [
-                {
-                    "shapes": piece.shapes,
-                    "box": [round(float(value), 6) for value in piece.box],
-                    "columns": piece.grid.shape[1],
-                    "rows": piece.grid.shape[0],
-                }
-                for piece in entry.pieces
-            ]
-            for piece in entry.pieces:
-                planes = piece.grid.transpose(2, 0, 1) / VALUE_STEP
-                planes[:3] += CORRECTION_ZERO
-                planes[3:] += LEVEL_ZERO
-                chunks.append(_pack(planes))
+            record["box"] = [round(float(value), 6) for value in entry.box]
+            record["rows"], record["columns"] = entry.grid.shape[:2]
+            if entry.picture is not None:
+                record["picture"] = {key: entry.picture[key] for key in PICTURE_KEYS}
+            planes = entry.grid.transpose(2, 0, 1) / VALUE_STEP
+            planes[:3] += CORRECTION_ZERO
+            planes[3:] += LEVEL_ZERO
+            chunks.append(_pack(planes))
         records.append(record)
-    header = json.dumps(records, separators=(",", ":")).encode()
+    header = json.dumps(records, separators=(",", ":"), ensure_ascii=False).encode()
     content = MAGIC + struct.pack("<I", len(header)) + header + b"".join(chunks)
     return gzip.compress(content, 9, mtime=0)
 
@@ -1238,85 +914,121 @@ def decode(content: bytes) -> list[Entry | Halo]:
         if "slot" not in record:
             entries.append(Halo(frame, grid))
             continue
-        shapes = [np.array(shape).reshape(-1, 2) for shape in record["shapes"]]
-        entry = Entry(record["slot"], frame, grid, shapes, record["bands"])
-        for piece in record["pieces"]:
-            planes = take(6, piece["rows"], piece["columns"])
-            planes[:3] -= CORRECTION_ZERO
-            planes[3:] -= LEVEL_ZERO
-            grid = planes.transpose(1, 2, 0) * VALUE_STEP
-            entry.pieces.append(Piece(piece["shapes"], tuple(piece["box"]), grid))
-        entries.append(entry)
+        planes = take(6, record["rows"], record["columns"])
+        planes[:3] -= CORRECTION_ZERO
+        planes[3:] -= LEVEL_ZERO
+        values = planes.transpose(1, 2, 0) * VALUE_STEP
+        entries.append(
+            Entry(record["slot"], frame, grid, tuple(record["box"]), values, record.get("picture"))
+        )
     return entries
 
 
-def shards_of(frame: Frame) -> list[int]:
-    """Cells of the files in which a group must be found."""
+def shards_of(frame: Frame, order: int) -> list[int]:
+    """Cells of the files in which a picture must be found."""
     lon, lat = frame.sky(*frame.grid(9))
-    grid = HEALPix(nside=1 << SHARD_ORDER, order="nested")
+    grid = HEALPix(nside=1 << order, order="nested")
     return np.unique(grid.lonlat_to_healpix(lon.ravel() * u.deg, lat.ravel() * u.deg)).tolist()
 
 
-def opaque_cells(entries: Iterable[Entry], cells: np.ndarray) -> np.ndarray:
-    """Cells where the blended images leave nothing visible underneath."""
-    grid = HEALPix(nside=1 << INTERIOR_ORDER, order="nested")
+def cells_over(frame: Frame, order: int) -> np.ndarray:
+    """Cells that may touch a frame."""
+    grid = HEALPix(nside=1 << order, order="nested")
+    return np.asarray(
+        grid.cone_search_lonlat(
+            frame.ra * u.deg, frame.dec * u.deg, 1.5 * frame.half * u.deg
+        )
+    )
+
+
+def seen_cells(entries: Iterable[Entry], order: int) -> tuple[np.ndarray, np.ndarray]:
+    """Cells where something shows, then those where nothing underneath does."""
+    grid = HEALPix(nside=1 << order, order="nested")
     steps = np.linspace(0, 1, 5)
     dx, dy = (axis.ravel() for axis in np.meshgrid(steps, steps))
-    lon, lat = grid.healpix_to_lonlat(
-        np.repeat(cells, len(dx)), dx=np.tile(dx, len(cells)), dy=np.tile(dy, len(cells))
-    )
-    lon, lat = lon.to_value(u.deg), lat.to_value(u.deg)
-    hidden = np.zeros(len(cells), dtype=bool)
+    visible: list[np.ndarray] = []
+    opaque: list[np.ndarray] = []
     for entry in entries:
-        x, y = entry.frame.project(lon, lat)
-        known = np.isfinite(x) & (np.abs(x) <= 1) & (np.abs(y) <= 1)
-        x, y = np.where(known, x, 0), np.where(known, y, 0)
-        alpha = np.where(known, read_grid(entry.alpha, (x + 1) / 2, (y + 1) / 2), 0)
-        hidden |= (alpha.reshape(len(cells), -1) > 0.995).all(axis=1)
-    return cells[hidden]
+        cells = cells_over(entry.frame, order)
+        lon, lat = grid.healpix_to_lonlat(
+            np.repeat(cells, len(dx)), dx=np.tile(dx, len(cells)), dy=np.tile(dy, len(cells))
+        )
+        alpha = alpha_at(entry.alpha, entry.frame, lon.to_value(u.deg), lat.to_value(u.deg))
+        alpha = alpha.reshape(len(cells), -1)
+        visible.append(cells[alpha.max(axis=1) > 0.02])
+        opaque.append(cells[(alpha > 0.995).all(axis=1)])
+    empty = np.empty(0, dtype=np.int64)
+    return (
+        np.unique(np.concatenate(visible or [empty])),
+        np.unique(np.concatenate(opaque or [empty])),
+    )
 
 
-def build(cache: Path | None, catalog: Path, output: Path, workers: int, only: set[str]) -> None:
+def build(
+    cache: Path | None, catalog: Path, pictures: Path, output: Path, workers: int
+) -> None:
     verified = json.loads(catalog.read_text())
     records = {item["slot"]: item for item in verified["surveys"]}
-    fetch = Downloader(cache)
+    surveys = {survey.slot: survey for survey in DEEP_SURVEYS}
+    placed = json.loads(pictures.read_text())
     output.mkdir(parents=True, exist_ok=True)
     done: dict[str, list[Entry]] = {}
     halos: list[Halo] = []
-    kept = [entry for path in sorted(output.glob("*.bin")) for entry in decode(path.read_bytes())]
-    for survey in DEEP_SURVEYS:
-        if survey.slot not in records:
-            continue
-        if only and survey.slot not in only:
-            seen = {e.frame: e for e in kept if isinstance(e, Entry) and e.slot == survey.slot}
-            done[survey.slot] = list(seen.values())
-            continue
-        jobs = jobs_for(fetch, survey, records[survey.slot])
-        lower = [entry for entries in done.values() for entry in entries]
-        below = [[entry for entry in lower if _near(entry.frame, job.frame)] for job in jobs]
-        with ProcessPoolExecutor(workers, initializer=_start_worker, initargs=(cache,)) as pool:
-            results = [result for result in pool.map(_run, jobs, below) if result is not None]
-        done[survey.slot] = [entry for entry, _ in results]
-        halos += [halo for _, halo in results if halo is not None]
-        logger.info(json.dumps({"slot": survey.slot, "jobs": len(jobs), "blended": len(results)}))
-    if only:
-        halos = halos or [entry for entry in kept if isinstance(entry, Halo)]
+    with ProcessPoolExecutor(workers, initializer=_start_worker, initargs=(cache,)) as pool:
+        for slot in SLOTS:
+            lower = [entry for entries in done.values() for entry in entries]
+
+            def near(frame: Frame, lower: list[Entry] = lower) -> list[Entry]:
+                return [entry for entry in lower if _near(entry.frame, frame)]
+
+            if slot in surveys:
+                parts = [
+                    pool.submit(_blend_part, slot, frame, size, near(frame))
+                    for frame, size in survey_frames(surveys[slot], records[slot])
+                ]
+                done[slot] = [entry for part in parts if (entry := part.result()) is not None]
+            else:
+                chosen = [item for item in placed if slot_of(item) == slot]
+                groups = sorted(stacks(chosen), key=len, reverse=True)
+                futures = []
+                for group in groups:
+                    around: dict[int, Entry] = {}
+                    for item in group:
+                        for entry in near(Frame(item["ra"], item["dec"], item["half"])):
+                            around[id(entry)] = entry
+                    futures.append(pool.submit(_blend_stack, slot, group, list(around.values())))
+                results = [future.result() for future in futures]
+                done[slot] = [entry for entries, _ in results for entry in entries]
+                halos += [halo for _, found in results for halo in found]
+            logger.info(json.dumps({"slot": slot, "blended": len(done[slot])}))
+
     for path in output.glob("*.bin"):
         path.unlink()
-    pictures = {survey.slot for survey in DEEP_SURVEYS if survey.pictures}
     files: dict[str, list[Entry | Halo]] = {"halos": list(halos)}
     for slot, entries in done.items():
-        kind = "pictures" if slot in pictures else "surveys"
+        kind = "surveys" if slot in surveys else "pictures"
         for entry in entries:
-            for cell in shards_of(entry.frame):
+            for cell in shards_of(entry.frame, SHARD_ORDER):
                 files.setdefault(f"{kind}-{cell}", []).append(entry)
     for name, content in files.items():
         (output / f"{name}.bin").write_bytes(encode(content))
-    for slot in pictures & done.keys():
-        moc = {int(o): np.array(c, dtype=np.int64) for o, c in records[slot]["interior"].items()}
-        if moc:
-            inside = opaque_cells(done[slot], cells_at_order(moc, INTERIOR_ORDER))
-            records[slot]["interior"] = compact_cells(inside, INTERIOR_ORDER)
+
+    for slot in SLOTS:
+        entries = done[slot]
+        if slot in surveys and not surveys[slot].pictures:
+            continue
+        visible, opaque = seen_cells(entries, INTERIOR_ORDER)
+        if slot in surveys:
+            records[slot]["interior"] = compact_cells(opaque, INTERIOR_ORDER)
+            continue
+        finest = [e for e in entries if e.picture and e.picture["star_arcsec"] <= 0.25]
+        records[slot] = {
+            "slot": slot,
+            "coverage": compact_cells(visible, INTERIOR_ORDER),
+            "interior": compact_cells(opaque, INTERIOR_ORDER),
+            "targets": [[round(e.frame.ra, 4), round(e.frame.dec, 4)] for e in finest],
+        }
+    verified["surveys"] = [records[slot] for slot in SLOTS]
     catalog.write_text(json.dumps(verified, separators=(",", ":")) + "\n")
 
 
@@ -1325,11 +1037,11 @@ def main(arguments: Sequence[str] | None = None) -> None:
     root = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     root.add_argument("--cache-dir", type=Path)
     root.add_argument("--catalog", type=Path, required=True, help="file of deep_sky_catalog.py")
+    root.add_argument("--pictures", type=Path, required=True, help="file of picture_catalog.py")
     root.add_argument("--output", type=Path, required=True, help="folder of the blending files")
-    root.add_argument("--slot", action="append", choices=[item.slot for item in DEEP_SURVEYS])
     root.add_argument("--workers", type=int, default=4)
     args = root.parse_args(arguments)
-    build(args.cache_dir, args.catalog, args.output, args.workers, set(args.slot or []))
+    build(args.cache_dir, args.catalog, args.pictures, args.output, args.workers)
 
 
 if __name__ == "__main__":

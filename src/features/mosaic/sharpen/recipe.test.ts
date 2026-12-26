@@ -211,4 +211,40 @@ describe("sharpened DSS2", IMAGE_TESTS, () => {
     const result = sharpenTile(preparePlate(dark, whole), pierced, tile);
     expect(pixel(result, 200, 120)[1]).toBeGreaterThan(150);
   });
+
+  it("hides the holes and green patches of Pan-STARRS inside a burnt nebula", () => {
+    const burnt = paint(PLATE_SIZE, () => [255, 240, 224]);
+    const cloud = (size: number, zoom: number, margin: number) =>
+      paint(size, (x, y) => {
+        const from = (cx: number, cy: number) =>
+          Math.hypot((x + 0.5) / zoom - cx - margin, (y + 0.5) / zoom - cy - margin);
+        if (from(60, 60) < 5) return [0, 0, 0];
+        // A bright star whose core is missing, as measured in the Trifid nebula.
+        if (from(60, 160) < 3) return [15, 0, 42];
+        const glow = star(from(60, 160), 0, 0, 0, 5, 150);
+        return from(160, 160) < 12 ? [0, 255, 0] : [90 + glow, 90 + glow, 90 + glow];
+      });
+    const everywhere = new Float32Array(TILE_SIZE * TILE_SIZE).fill(1);
+    const result = sharpenTile(
+      preparePlate(burnt, cloud(PLATE_SIZE, 1, PLATE_MARGIN), true),
+      cloud(TILE_SIZE, 2, 0),
+      tile,
+      everywhere,
+    );
+    const around = pixel(result, 450, 60);
+    for (const [x, y] of [
+      [120, 120],
+      [129, 120],
+      [131, 120],
+      [320, 320],
+      [343, 320],
+      [345, 320],
+    ] as const) {
+      const here = pixel(result, x, y);
+      for (let c = 0; c < 3; c += 1) expect(Math.abs(here[c]! - around[c]!)).toBeLessThan(6);
+    }
+    for (const x of [120, 124, 128]) {
+      expect(pixel(result, x, 320)[1]).toBeGreaterThan(around[1]! + 10);
+    }
+  });
 });
