@@ -38,6 +38,7 @@ import astropy.units as u
 import numpy as np
 from PIL import Image
 from scipy import ndimage, sparse
+from scipy.signal import fftconvolve
 from scipy.sparse.linalg import splu, spsolve
 
 from deep_sky_catalog import (
@@ -49,7 +50,7 @@ from deep_sky_catalog import (
     compact_cells,
     split_pictures,
 )
-from picture_catalog import AGENCIES, Placement, picture_place
+from picture_catalog import AGENCIES, Placement, Pyramid, picture_place, terms
 
 
 logger = logging.getLogger("sky_seamless_catalog")
@@ -63,6 +64,8 @@ PAN_STARRS_LIMIT_DEG = -29.5
 PATCH_SURVEYS = {
     "patch-north": (f"{_CDS}/Pan-STARRS/DR1/color-i-r-g", "jpg", 11),
     "patch-south": (f"{_CDS}/Skymapper/DR4/CDS_P_Skymapper_DR4_color", "png", 10),
+    # Never burnt, even near the core of Andromeda, but only a part of the sky.
+    "patch-sloan": (f"{_CDS}/SDSS/DR9/color", "jpg", 10),
 }
 # Large surveys are described by cells of this order.
 SURVEY_ORDER = 4
@@ -79,6 +82,7 @@ SLOTS = (
     "euclid-south",
     "euclid-north",
     "euclid-bulge",
+    "panorama",
     "phat",
     "cosmos-web",
     "space",
@@ -92,6 +96,35 @@ INTERIOR_ORDER = 11
 EUCLID_SKY = (37.0, 38.0, 42.0)
 # Pixels across the frame of a picture while it is corrected.
 PICTURE_RASTER = 300
+
+# Mosaics of hundreds of fields, far wider than the screen when they appear. Their
+# outline is a staircase with narrow slits, too fine for a single small grid: they
+# are corrected as a whole, then cut into parts that overlap.
+PANORAMAS = {("esahubble", "heic2501a")}
+PANORAMA_PIXEL_ARCSEC = 6.0
+# Size that rules the look of a panorama, then half of the side of a part.
+PANORAMA_FIELD_DEG = 0.3
+# A finer survey of the same stars follows the colours of the panorama closely.
+FOLLOWER = "phat"
+FOLLOWER_FIELD_DEG = 0.1
+# Its stars, faint and grey, are shown with more contrast. Also in seamless/blend.ts.
+BOLDNESS = {FOLLOWER: 2.2}
+PART_HALF_DEG = 0.2
+PART_RASTER = 241
+# Ten cells of its colour grid across this size.
+PART_DETAIL_DEG = 0.14
+# Black of a panorama: larger than the shadows of its dust, slits of this length.
+DARKEST_SKY = 8
+SMALLEST_BLANK_ARCSEC = 25.0
+SLIT_ARCSEC = 25.0
+LONGEST_SLIT_ARCSEC = 90.0
+# Stains of pure white along the outline of a panorama.
+WHITE = 205.0
+SMALLEST_WHITE_ARCSEC = 30.0
+WHITE_MARGIN_DEG = 0.04
+WHITE_REACH_ARCSEC = 240.0
+# A part is entirely opaque up to this share of its frame, then fades out.
+PART_CORE = 0.84
 
 # Shares of the size of a picture.
 INNER_REACH = 0.35
@@ -107,9 +140,11 @@ BRIGHTEST_TARGET = 110.0
 BRIGHTEST_STARLIGHT = 225.0
 # Prepared by hand, with colours as natural as those of the background.
 OWN_HUES = ("euclid-south", "euclid-north", "euclid-bulge")
-STARLIGHT = (*OWN_HUES, "phat")
+STARLIGHT = OWN_HUES
 # Another image underneath is never burnt out: its light can be followed.
 BRIGHTEST_PICTURE = 215.0
+BRIGHTEST_FOLLOWER = 190.0
+DARKEST_FOLLOWER = 30.0
 # A correction brightens the shadows of a picture, never its highlights.
 HIGHLIGHT = 185.0
 SHADOW_LIFT = 0.8
@@ -402,7 +437,8 @@ def apply(entry: Entry, lon: np.ndarray, lat: np.ndarray, pixels: np.ndarray) ->
         correction, level = values[:, :3], values[:, 3:]
         source = np.where(pixels[here][:, 3:] > 128, pixels[here][:, :3], level)
         after = level + correction
-        shown = after + contrast_gain(level, after) * (source - level)
+        gain = contrast_gain(level, after) * BOLDNESS.get(entry.slot, 1.0)
+        shown = after + gain * (source - level)
         result[here, :3] = np.clip(shown, 0, 255)
     result[..., 3] = alpha
     return result
@@ -624,6 +660,23 @@ class Workshop:
         damaged: np.ndarray | None = None,
     ) -> Entry:
         """Grids of one picture whose typical side is given in raster pixels."""
+        filled, alpha, correction, level = self.solve(
+            slot, frame, pixels, observed, size, background, brightest, damaged
+        )
+        return self.entry(slot, frame, filled, alpha, correction, level, size, 0.05 * size)
+
+    def solve(
+        self,
+        slot: str,
+        frame: Frame,
+        pixels: np.ndarray,
+        observed: np.ndarray,
+        size: float,
+        background: np.ndarray,
+        brightest: np.ndarray | float,
+        damaged: np.ndarray | None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """On the raster: where the picture is, its opacity, correction and level."""
         count = len(observed)
         # Narrow gaps between two halves of a picture are filled.
         reach = max(2, int(0.05 * size))
@@ -643,10 +696,17 @@ class Workshop:
         border = min(size, WIDEST_BORDER_DEG / frame.half * (count - 1) / 2)
         pull = np.full(filled.shape, PULL / (INNER_REACH * size) ** 2)
         pull += np.exp(-depth / (EDGE_REACH * border)) / (0.13 * border) ** 2
+        # Pure white teaches nothing: the core of a galaxy keeps its own look.
+        white = smoothstep((blur(background.min(axis=-1), 0.03 * size) - 170) / 60)
+        if slot == "panorama":
+            pull *= 1 - 0.998 * white
         correction = solve_correction(filled, close, target, pull)
-        level = smooth_inside(image, filled, max(2.0, 0.05 * size))
+        # A panorama shows whole galaxies next to its own: each has its level.
+        sharpness = 0.02 if slot == "panorama" else 0.05
+        level = smooth_inside(image, filled, max(2.0, sharpness * size))
         lift = SHADOW_LIFT * np.maximum(0, HIGHLIGHT - level.max(axis=-1, keepdims=True))
-        correction = np.minimum(correction, lift)
+        if slot != FOLLOWER:
+            correction = np.minimum(correction, lift)
         if slot in OWN_HUES:
             # Lighter or darker, but not tinted: white stars stay white.
             light = level.mean(axis=-1, keepdims=True)
@@ -655,9 +715,142 @@ class Workshop:
         grain = (image.mean(axis=-1) - blur(image.mean(axis=-1), 0.01 * size + 2))[observed]
         starry = float(grain.std() / (image[observed].mean() + 5))
         fade = self.fade(filled, depth, border, level + correction, background, starry)
-        alpha = smoothstep(fade) * filled
+        if slot == "panorama":
+            # Next to pure white, whatever is known of the galaxy is worth showing.
+            fade += (np.clip(depth / (0.1 * border), 0, 1) - fade) * white
+        return filled, smoothstep(fade) * filled, correction, level
 
-        return self.entry(slot, frame, filled, alpha, correction, level, size, 0.05 * size)
+    def panorama(self, slot: str, picture: dict[str, Any], below: Sequence[Entry]) -> list[Entry]:
+        """Parts of a very wide mosaic, corrected together: no seam between them."""
+        whole = Frame(picture["ra"], picture["dec"], picture["half"])
+        lon, lat = whole.sky(*whole.grid(panorama_raster(whole)))
+        pixels = self.panorama_pixels(picture, whole, lon, lat)
+        parts = self.cut(slot, whole, pixels, PANORAMA_FIELD_DEG, BRIGHTEST_STARLIGHT, below)
+        for part in parts:
+            part.picture = {**picture, **placed_in(picture, whole, part.frame)}
+        return parts
+
+    def follower(self, slot: str, whole: Frame, below: Sequence[Entry]) -> list[Entry]:
+        """The same for a finer survey laid on it, except where it is burnt."""
+        lon, lat = whole.sky(*whole.grid(panorama_raster(whole)))
+        pixels = self.survey_pixels(slot, PANORAMA_PIXEL_ARCSEC, lon, lat)
+        glow = blur(pixels[..., :3].max(axis=-1), 60 / PANORAMA_PIXEL_ARCSEC)
+        # Where it is almost black, the steps between its fields would show.
+        pixels[(glow > BRIGHTEST_FOLLOWER) | (glow < DARKEST_FOLLOWER)] = 0
+        # The same picture three times larger, for its slits.
+        finer = 3
+        count = finer * (len(lon) - 1) + 1
+        pixel = PANORAMA_PIXEL_ARCSEC / finer
+        light = np.zeros((count, count), dtype=np.float32)
+        x, y = whole.grid(count)
+        for rows in np.array_split(np.arange(count), 8):
+            seen = self.survey_pixels(slot, pixel, *whole.sky(x[rows], y[rows]))
+            light[rows] = np.where(seen[..., 3] > 128, seen[..., :3].min(axis=-1), 0)
+        blank = ndimage.maximum_filter(blank_areas(light, pixel), 2 * finer + 1)
+        pixels[blank[::finer, ::finer]] = 0
+        return self.cut(slot, whole, pixels, FOLLOWER_FIELD_DEG, 255.0, below)
+
+    def cut(
+        self,
+        slot: str,
+        whole: Frame,
+        pixels: np.ndarray,
+        size_deg: float,
+        brightest: float,
+        below: Sequence[Entry],
+    ) -> list[Entry]:
+        count = len(pixels)
+        lon, lat = whole.sky(*whole.grid(count))
+        observed = pixels[..., 3] > 128
+        size = size_deg / whole.half * (count - 1) / 2
+        background = self.background(lon, lat, PANORAMA_PIXEL_ARCSEC, below, [])
+        filled, *values = self.solve(
+            slot, whole, pixels, observed, size, background, brightest, ~observed
+        )
+        step = 2 * PART_CORE * PART_HALF_DEG / whole.half * 0.98
+        steps = np.arange(math.ceil(1 / step) + 1) * step
+        places = np.concatenate([-steps[:0:-1], steps])
+        parts: list[Entry] = []
+        for north in places:
+            for east in places:
+                ra, dec = whole.sky(np.array(east), np.array(north))
+                frame = Frame(float(ra), float(dec), PART_HALF_DEG)
+                part = self.part_of(slot, frame, whole, filled, *values)
+                if part is not None:
+                    parts.append(part)
+        return parts
+
+    def part_of(
+        self,
+        slot: str,
+        frame: Frame,
+        whole: Frame,
+        filled: np.ndarray,
+        alpha: np.ndarray,
+        correction: np.ndarray,
+        level: np.ndarray,
+    ) -> Entry | None:
+        """What a frame shows of a panorama. Identical parts may overlap unseen."""
+        x, y = frame.grid(PART_RASTER)
+        across, up = whole.project(*frame.sky(x, y))
+        known = (np.abs(across) <= 1) & (np.abs(up) <= 1)
+        place = (across + 1) / 2, (up + 1) / 2
+        inside = known & (read_grid(filled.astype(float), *place) > 0.5)
+        reach = np.maximum(np.abs(x), np.abs(y))
+        window = smoothstep((0.99 - reach) / (0.99 - PART_CORE))
+        opacity = np.where(inside, read_grid(alpha, *place), 0) * window
+        if (opacity > 0.02).sum() < 50:
+            return None
+        size = PART_DETAIL_DEG / frame.half * (PART_RASTER - 1) / 2
+        return self.entry(
+            slot,
+            frame,
+            inside,
+            opacity,
+            read_grid(correction, *place),
+            read_grid(level, *place),
+            size,
+            1.0,
+        )
+
+    def panorama_pixels(
+        self, picture: dict[str, Any], frame: Frame, lon: np.ndarray, lat: np.ndarray
+    ) -> np.ndarray:
+        """Mean colours of a panorama, transparent wherever no camera looked."""
+        pyramid = Pyramid(*picture["size"], picture["halving"])
+        wanted = PANORAMA_PIXEL_ARCSEC / 3
+        scales = [picture["scale"] * picture["size"][0] / width for width, _ in pyramid.levels]
+        level = next((n for n, scale in enumerate(scales) if scale <= wanted), len(scales) - 1)
+        width, height = pyramid.levels[level]
+        root = f"{AGENCIES[picture['site']].images}/zoomable/{picture['id']}"
+        image = np.zeros((height, width, 3), dtype=np.float32)
+
+        def draw(place: tuple[int, int]) -> None:
+            column, row = place
+            tile = read_pixels(self.fetch(f"{root}/{pyramid.address(level, column, row)}"))
+            if tile is None:
+                raise ValueError(f"{picture['id']}: tile {level}-{column}-{row} is missing")
+            corner = np.s_[256 * row : 256 * (row + 1), 256 * column : 256 * (column + 1)]
+            image[corner] = tile[: image[corner].shape[0], : image[corner].shape[1], :3]
+
+        tiles = [(c, r) for r in range(-(-height // 256)) for c in range(-(-width // 256))]
+        with ThreadPoolExecutor(6) as executor:
+            list(executor.map(draw, tiles))
+        reach = max(1, round(PANORAMA_PIXEL_ARCSEC / scales[level]))
+        blank = ndimage.maximum_filter(blank_areas(image.max(axis=-1), scales[level]), reach)
+        mean = np.stack(
+            [ndimage.uniform_filter(plane, reach) for plane in np.moveaxis(image, -1, 0)], axis=-1
+        )
+        across, down = picture["across"], picture["down"]
+        placement = Placement(frame.ra, frame.dec, frame.half, across, down, 0, 0.0, 0.0, "")
+        place = picture_place(placement, lon, lat)
+        inside = ((place >= 0) & (place < 1)).all(axis=-1)
+        columns = np.clip((place[inside][:, 0] * width).astype(int), 0, width - 1)
+        rows = np.clip((place[inside][:, 1] * height).astype(int), 0, height - 1)
+        result = np.zeros((*lon.shape, 4), dtype=np.float32)
+        result[inside, :3] = mean[rows, columns]
+        result[inside, 3] = np.where(blank[rows, columns], 0, 255)
+        return result
 
     @staticmethod
     def entry(
@@ -830,6 +1023,50 @@ class Workshop:
         result = apply(patch, lon, lat, pixels)[..., :3]
         return patch if melts(background, result, alpha * sound, pixel) else None
 
+    def panorama_patches(self, picture: dict[str, Any]) -> list[Entry]:
+        """Where pure white remains along the outline of a panorama of a galaxy."""
+        whole = Frame(picture["ra"], picture["dec"], picture["half"])
+        count = panorama_raster(whole)
+        lon, lat = whole.sky(*whole.grid(count))
+        observed = self.panorama_pixels(picture, whole, lon, lat)[..., 3] > 128
+        distance = ndimage.distance_transform_edt(~observed) * PANORAMA_PIXEL_ARCSEC
+        background = self.background(lon, lat, PANORAMA_PIXEL_ARCSEC, [], [])
+        white = blur(background.min(axis=-1), 2) > WHITE
+        labels, _ = ndimage.label(ndimage.binary_dilation(white & ~observed, iterations=5))
+        patches = []
+        for number, zone in enumerate(ndimage.find_objects(labels), 1):
+            area = (white & ~observed & (labels == number)).sum() * PANORAMA_PIXEL_ARCSEC**2
+            close = distance[zone][labels[zone] == number].min() == 0
+            if not close or area < SMALLEST_WHITE_ARCSEC**2:
+                continue
+            north, east = ((part.start + part.stop - 1) / (count - 1) - 1 for part in zone)
+            half = max(part.stop - part.start for part in zone) / (count - 1) * whole.half
+            ra, dec = whole.sky(np.array(east), np.array(north))
+            frame = Frame(float(ra), float(dec), half + WHITE_MARGIN_DEG)
+            patch = self.white_patch(frame, whole, distance)
+            if patch is not None:
+                patches.append(patch)
+        return patches
+
+    def white_patch(self, frame: Frame, whole: Frame, distance: np.ndarray) -> Entry | None:
+        """Another survey, made as bright as what surrounds a white stain."""
+        count = 400
+        x, y = frame.grid(count)
+        lon, lat = frame.sky(x, y)
+        pixel = 2 * frame.half / (count - 1) * 3600
+        background = self.background(lon, lat, pixel, [], [])
+        alpha = smoothstep((blur(background.min(axis=-1), BURNT_GRAIN / pixel) - 175) / 55)
+        # Under the panorama, no further than its fade.
+        away = alpha_at(distance, whole, lon, lat)
+        inside = ndimage.distance_transform_edt(away <= 0) * pixel
+        alpha *= smoothstep((WHITE_REACH_ARCSEC - np.maximum(away, inside)) / 60)
+        alpha *= smoothstep((1 - np.maximum(np.abs(x), np.abs(y))) / 0.15)
+        slot = "patch-sloan"
+        pixels = self.survey_pixels(slot, pixel, lon, lat)[..., :3]
+        if (pixels.max(axis=-1)[alpha > 0.05] <= 3).any():
+            return None
+        return self.match_patch(slot, frame, pixels, background, alpha, pixel, as_bright=True)
+
     @staticmethod
     def stain(
         background: np.ndarray, shown: np.ndarray, size: float, pixel_arcsec: float
@@ -854,6 +1091,7 @@ class Workshop:
         background: np.ndarray,
         alpha: np.ndarray,
         pixel_arcsec: float,
+        as_bright: bool = False,
     ) -> Entry:
         """The patch keeps its own look, in the shade and at the level of its border."""
         size = math.sqrt((alpha > 0.05).sum())
@@ -863,7 +1101,9 @@ class Workshop:
         inside = blur(pixels * border[..., None], 0.15 * size) / weight
         light = outside.mean(axis=-1, keepdims=True)
         shade = np.clip((outside + 1) / (light + 1), 0.6, 1.4)
-        change = np.clip(0.6 * (light - inside.mean(axis=-1, keepdims=True)), -25, 30)
+        seen = inside.mean(axis=-1, keepdims=True)
+        # Even its border is a little burnt: slightly darker is closer to the truth.
+        change = 0.93 * light - seen if as_bright else np.clip(0.6 * (light - seen), -25, 30)
         level = blur(pixels, 0.05 * size)
         own = level.mean(axis=-1, keepdims=True)
         after = np.clip(own + change * np.clip((BRIGHTEST_PICTURE - own) / 60, 0, 1), 0, 235)
@@ -906,6 +1146,53 @@ class Workshop:
         return self.correct(
             slot, frame, pixels, observed, size, background, brightest, damaged
         )
+
+
+def panorama_raster(whole: Frame) -> int:
+    return math.ceil(2 * whole.half * 3600 / PANORAMA_PIXEL_ARCSEC) + 1
+
+
+def placed_in(picture: dict[str, Any], whole: Frame, part: Frame) -> dict[str, list[float]]:
+    """The place of a picture, as polynomials of the place in a smaller frame."""
+    x, y = part.grid(12)
+    placement = Placement(
+        whole.ra, whole.dec, whole.half, picture["across"], picture["down"], 0, 0.0, 0.0, ""
+    )
+    place = picture_place(placement, *part.sky(x, y)).reshape(-1, 2)
+    nodes = np.stack([x.ravel(), y.ravel()], axis=-1)
+    solution = np.linalg.lstsq(terms(nodes, 3), place, rcond=None)[0]
+    across, down = ([float(f"{value:.9g}") for value in axis] for axis in solution.T)
+    return {"across": across, "down": down}
+
+
+def blank_areas(light: np.ndarray, pixel_arcsec: float) -> np.ndarray:
+    """Where a panorama is black around its fields, and the slits that start there."""
+    labels, _ = ndimage.label(light <= DARKEST_SKY)
+    sizes = np.bincount(labels.ravel()) * pixel_arcsec**2
+    sizes[0] = 0
+    outside = (sizes > SMALLEST_BLANK_ARCSEC**2)[labels]
+    if not outside.any():
+        return outside
+    # The gap between two detectors: a straight dark line, lost in the noise of the
+    # sky for each of its pixels but not for all of them.
+    usual = ndimage.median_filter(light, 2 * round(8 / pixel_arcsec) + 1)
+    missing = 1 - np.clip(light / np.maximum(usual, 1), 0, 1).astype(np.float32)
+    missing[outside] = 0
+    reach = max(3, round(SLIT_ARCSEC / 2 / pixel_arcsec))
+    darkest = np.zeros_like(missing)
+    turns = 4 * reach
+    for angle in np.arange(turns) * math.pi / turns:
+        steps = np.arange(-reach, reach + 1)
+        line = np.zeros((2 * reach + 1, 2 * reach + 1), dtype=np.float32)
+        line[
+            np.rint(steps * math.sin(angle)).astype(int) + reach,
+            np.rint(steps * math.cos(angle)).astype(int) + reach,
+        ] = 1
+        darkest = np.maximum(darkest, fftconvolve(missing, line / line.sum(), mode="same"))
+    near = ndimage.distance_transform_edt(~outside) < LONGEST_SLIT_ARCSEC / pixel_arcsec
+    slits = near & ~outside & (darkest > 0.45)
+    # Half of a line may already be out of the slit: its end is a little further.
+    return outside | ndimage.binary_dilation(slits, iterations=2)
 
 
 def empty_border(pixels: np.ndarray, observed: np.ndarray) -> np.ndarray:
@@ -998,6 +1285,8 @@ def survey_frames(survey: DeepSurvey, verified: dict[str, Any]) -> list[tuple[Fr
 
 def slot_of(picture: dict[str, Any]) -> str:
     """Pictures as sharp as those of a space telescope are laid over everything."""
+    if (picture["site"], picture["id"]) in PANORAMAS:
+        return "panorama"
     return "space" if picture["star_arcsec"] <= 0.4 else "ground"
 
 
@@ -1054,19 +1343,30 @@ def _blend_stack(
     return entries, halos
 
 
+def _blend_panorama(slot: str, picture: dict[str, Any], lower: list[Entry]) -> list[Entry]:
+    assert _workshop is not None
+    return _workshop.panorama(slot, picture, lower)
+
+
 def _patch_stack(pictures: list[dict[str, Any]]) -> list[Entry]:
     assert _workshop is not None
     patches: list[Entry] = []
     # The largest picture comes first: its patch often serves the others.
     for picture in sorted(pictures, key=lambda item: -item["half"]):
+        if slot_of(picture) == "panorama":
+            patches += _workshop.panorama_patches(picture)
+            continue
         patch = _workshop.patch(picture, patches)
         patches += [patch] if patch is not None else []
     return patches
 
 
-def _blend_part(slot: str, frame: Frame, size: float, lower: list[Entry]) -> Entry | None:
+def _blend_part(slot: str, frame: Frame, size: float, lower: list[Entry]) -> list[Entry]:
     assert _workshop is not None
-    return _workshop.survey_part(slot, lower, frame, size)
+    if slot == FOLLOWER:
+        return _workshop.follower(slot, frame, lower)
+    part = _workshop.survey_part(slot, lower, frame, size)
+    return [] if part is None else [part]
 
 
 def _near(first: Frame, second: Frame) -> bool:
@@ -1224,7 +1524,19 @@ def build(
                     pool.submit(_blend_part, slot, frame, size, near(frame))
                     for frame, size in survey_frames(surveys[slot], records[slot])
                 ]
-                done[slot] = [entry for part in parts if (entry := part.result()) is not None]
+                done[slot] = [entry for part in parts for entry in part.result()]
+            elif slot == "panorama":
+                wide = [item for item in placed if slot_of(item) == slot]
+                done[slot] = [
+                    entry
+                    for item in wide
+                    for entry in pool.submit(
+                        _blend_panorama,
+                        slot,
+                        item,
+                        near(Frame(item["ra"], item["dec"], item["half"])),
+                    ).result()
+                ]
             else:
                 chosen = [item for item in placed if slot_of(item) == slot]
                 groups = sorted(stacks(chosen), key=len, reverse=True)
@@ -1268,7 +1580,10 @@ def build(
                 "targets": [],
             }
             continue
-        finest = [e for e in entries if e.picture and e.picture["star_arcsec"] <= 0.25]
+        if slot == "panorama":
+            finest = [e for e in entries if e.alpha[len(e.alpha) // 2, len(e.alpha) // 2] > 0.9]
+        else:
+            finest = [e for e in entries if e.picture and e.picture["star_arcsec"] <= 0.25]
         records[slot] = {
             "slot": slot,
             "coverage": compact_cells(visible, INTERIOR_ORDER),

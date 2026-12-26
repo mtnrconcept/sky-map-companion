@@ -161,6 +161,18 @@ def test_the_distortion_of_a_wide_mosaic_is_followed() -> None:
     assert error_arcsec(item, found, reference, truth) < 0.02
 
 
+def test_the_error_of_a_panorama_is_in_arcseconds() -> None:
+    wide = photo()
+    wide = replace(wide, size=(16000, 2000), pixel=(8000.0, 1000.0))
+    generator = np.random.default_rng(12)
+    pixels, reference, _ = star_field(wide, 200, 11, shift=(1.0, 0.5))
+    noise = 1.0
+    found = catalog.place(wide, pixels + generator.normal(0, noise, pixels.shape), reference, 0.1)
+    assert found is not None
+    expected = math.sqrt(2) * noise * wide.scale_arcsec
+    assert found.error_arcsec == pytest.approx(expected, rel=0.05)
+
+
 def test_few_stars_keep_the_published_shape() -> None:
     item = photo()
     pixels, reference, truth = star_field(item, 5, 3, shift=(-2.0, 3.0))
@@ -317,3 +329,32 @@ def test_only_known_layouts_of_the_published_tiles_are_used(tiles: int, size) ->
     assert photo is not None
     pyramid = catalog.read_pyramid(fetch, photo)
     assert (pyramid and (pyramid.width, pyramid.height)) == size
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_both_ways_of_writing_the_size_of_a_picture_are_read(quote: str, monkeypatch) -> None:
+    layout = lambda fetch, photo, size: catalog.Pyramid(*size, "cut")  # noqa: E731
+    monkeypatch.setattr(catalog, "_recognised", layout)
+    tiles = catalog.Pyramid(4000, 3000, "cut").tiles
+    written = f'<X WIDTH="4000" HEIGHT="3000" NUMTILES="{tiles}" VERSION="1.8" TILESIZE="256" />'
+    pyramid = catalog.read_pyramid(lambda url: written.replace('"', quote).encode(), photo())
+    assert pyramid is not None
+    assert (pyramid.width, pyramid.height) == (4000, 3000)
+
+
+def test_a_known_star_is_found_among_the_stars_of_a_galaxy() -> None:
+    generator = np.random.default_rng(8)
+    rows, columns = np.mgrid[:256, :256] + 0.5
+    light = np.full((256, 256), 30.0)
+    for x, y in generator.uniform(0, 256, (900, 2)):
+        light += 25 * np.exp(-((columns - x) ** 2 + (rows - y) ** 2) / 4)
+    known = np.array([[60.3, 80.7], [150.2, 40.4], [200.6, 190.1]])
+    for x, y in known:
+        light += 170 * np.exp(-((columns - x) ** 2 + (rows - y) ** 2) / 8)
+    pixels = np.repeat(np.clip(light, 0, 255)[..., None], 3, axis=2)
+    # Published a little further, and one more where there is nothing bright.
+    places = np.concatenate([known + [2.0, -1.5], [[100.0, 220.0]]])
+    found = catalog.brightest_near(pixels, places, 6.0)
+    near = np.hypot(*(found[:, None] - known[None]).transpose(2, 0, 1))
+    assert (near.min(axis=0) < 0.5).all()
+    assert len(found) == 3

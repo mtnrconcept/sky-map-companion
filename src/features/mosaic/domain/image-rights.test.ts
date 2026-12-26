@@ -26,6 +26,16 @@ describe("rights of the images", () => {
     ]);
   });
 
+  it("names the team of the mosaic of Andromeda", () => {
+    expect(creditsOf(["panorama"])).toEqual([
+      expect.objectContaining({
+        credit: expect.stringContaining("B. Williams"),
+        licence: "CC BY 4.0",
+        status: "open",
+      }),
+    ]);
+  });
+
   it("credits each owner once, including inside the merged layer", () => {
     const credits = creditsOf(["dss2", "dss2-sharp", "deep"]).map(({ credit }) => credit);
     expect(new Set(credits).size).toBe(credits.length);

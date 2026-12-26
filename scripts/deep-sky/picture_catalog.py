@@ -33,6 +33,7 @@ from urllib.parse import quote, urlencode
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 from scipy.spatial import cKDTree
 from scipy.stats import poisson
 import sep
@@ -375,7 +376,7 @@ def read_pyramid(fetch: Fetch, photo: Photo) -> Pyramid | None:
     address = f"{AGENCIES[photo.site].images}/zoomable/{photo.id}/ImageProperties.xml"
     found = re.search(
         r'WIDTH="(\d+)" HEIGHT="(\d+)" NUMTILES="(\d+)".*TILESIZE="256"',
-        (fetch(address) or b"").decode("utf-8", "replace"),
+        (fetch(address) or b"").decode("utf-8", "replace").replace("'", '"'),
     )
     if not found:
         return None
@@ -430,6 +431,35 @@ def find_stars(pixels: np.ndarray, most: int = 2500) -> np.ndarray:
     x, y = np.where(steady, x, sources["x"]), np.where(steady, y, sources["y"])
     order = np.argsort(-sources["flux"])[:most]
     return np.stack([x[order] + 0.5, light.shape[0] - y[order] - 0.5], axis=-1)
+
+
+def brightest_near(pixels: np.ndarray, places: np.ndarray, reach: float) -> np.ndarray:
+    """The brightest star near each place, [x, y] from the top left.
+
+    In a galaxy resolved into stars, a known one is lost among its neighbours, but
+    it is much brighter. Those too close to the edge or hardly brighter are left out.
+    """
+    light = pixels[..., :3].mean(axis=-1)
+    smooth = ndimage.gaussian_filter(light, 2.0)
+    sky = float(np.median(light))
+    lines, columns = np.indices(light.shape) + 0.5
+    found: list[tuple[float, float]] = []
+    for x, y in places:
+        near = np.hypot(columns - x, lines - y) <= reach
+        if not near.any():
+            continue
+        row, column = np.unravel_index(np.where(near, smooth, -1).argmax(), light.shape)
+        if smooth[row, column] < sky + 45:
+            continue
+        x, y = column + 0.5, row + 0.5
+        for _ in range(6):
+            weight = np.exp(-((columns - x) ** 2 + (lines - y) ** 2) / 18)
+            weight *= np.maximum(light - sky, 0)
+            x = float((weight * columns).sum() / weight.sum())
+            y = float((weight * lines).sum() / weight.sum())
+        if min(x, y, light.shape[1] - x, light.shape[0] - y) > 8:
+            found.append((x, y))
+    return np.array(found).reshape(-1, 2)
 
 
 BRIGHT_GAIA_URL = "https://gsss.stsci.edu/webservices/vo/CatalogSearch.aspx"
@@ -500,7 +530,9 @@ def _bright_gaia(
     )
 
 
-def gaia_table(fetch: Fetch, ra: float, dec: float, radius: float) -> np.ndarray:
+def gaia_table(
+    fetch: Fetch, ra: float, dec: float, radius: float, enough: int = 500
+) -> np.ndarray:
     """Positions, motions and magnitudes, brightest first."""
     place = "I/355/gaiadr3", "RA_ICRS,DE_ICRS,pmRA,pmDE,Gmag", ra, dec, radius, 4000
     if radius < 0.12:
@@ -508,9 +540,9 @@ def gaia_table(fetch: Fetch, ra: float, dec: float, radius: float) -> np.ndarray
     # A wide field may hold a million stars: only ask for enough bright ones, from
     # a server that finds them quickly. The positions of EDR3 are those of DR3.
     stars = np.empty((0, 5))
-    for faintest in (12.5, 14.5, 16.5):
+    for faintest in (12.5, 14.5, 16.5, 17.5):
         stars = _bright_gaia(fetch, ra, dec, radius, faintest)
-        if len(stars) >= 500:
+        if len(stars) >= enough:
             break
     return stars[np.argsort(stars[:, 4])][:4000]
 
@@ -524,9 +556,11 @@ class Reference:
     error: float
 
 
-def references(fetch: Fetch, ra: float, dec: float, radius: float, year: float) -> Iterator[Reference]:
+def references(
+    fetch: Fetch, ra: float, dec: float, radius: float, year: float, enough: int = 500
+) -> Iterator[Reference]:
     """Catalogues to compare with, from the most accurate to the densest."""
-    stars = gaia_table(fetch, ra, dec, radius)
+    stars = gaia_table(fetch, ra, dec, radius, enough)
     if len(stars) >= 3:
         years = year - GAIA_EPOCH
         lon = stars[:, 0] + stars[:, 2] * years / 3.6e6 / np.cos(np.radians(stars[:, 1]))
@@ -784,6 +818,9 @@ class Placement:
 
 #: Chance agreements are not accepted above one in ten thousand.
 CERTAIN = math.log(1e-4)
+#: In square degrees. Such a picture shows a whole galaxy, full of stars, or the
+#: Milky Way: the known stars are looked for at their place, not recognised.
+WIDE_AREA = 0.5
 #: A picture less exact than this would show its stars beside those of the background.
 LARGEST_ERROR_ARCSEC = 0.3
 #: Stars of the sharpened background: a picture must do better.
@@ -835,12 +872,14 @@ def place(
     source = known[match.known] / 3600 / half
     target = stars[match.detected] / photo.size
     target[:, 1] = 1 - target[:, 1]
-    unit = photo.scale_arcsec * float(np.mean(photo.size))
-    floor = 0.004 / unit
+    # In arcseconds along each side: a panorama is not measured like a square.
+    unit = photo.scale_arcsec * np.array(photo.size, dtype=float)
+    target *= unit
+    floor = 0.004
     solution, used, residual = robust_fit(source, target, 1, floor)
     if len(source) < 6:
         # Too few pairs for a shear: keep the published shape.
-        solution = _inverse_similarity(photo, source * half, target, half)
+        solution = _inverse_similarity(photo, source * half, target / unit, half) * unit
         residual = np.hypot(*(terms(source, 1) @ solution - target).T)
         used = np.ones(len(source), dtype=bool)
     for degree, enough, share in DEGREES:
@@ -849,6 +888,7 @@ def place(
         finer, kept, left = robust_fit(source, target, degree, floor)
         if _rms(left[kept]) < 0.88 * _rms(residual[used]):
             solution, used, residual = finer, kept, left
+    solution = solution / unit
     return Placement(
         ra,
         dec,
@@ -856,7 +896,7 @@ def place(
         solution[:, 0].tolist(),
         solution[:, 1].tolist(),
         int(used.sum()),
-        _rms(residual[used]) * unit,
+        _rms(residual[used]),
         match.shift_arcsec,
         reference.name,
     )
@@ -899,10 +939,13 @@ def refine(fetch: Fetch, photo: Photo, pyramid: Pyramid, placement: Placement) -
     if pixel > 0.6 * photo.size[0] * photo.scale_arcsec / min(1280, photo.size[0]):
         return placement
     year = _year(photo)
+    wide = photo.area > WIDE_AREA
+    enough = 3000 if wide else 500
+    place_of = placement.ra, placement.dec, min(1.5, placement.half), year, enough
     reference = next(
         (
             item
-            for item in references(fetch, placement.ra, placement.dec, min(1.5, placement.half), year)
+            for item in references(fetch, *place_of)
             if item.name == placement.reference
         ),
         None,
@@ -913,14 +956,18 @@ def refine(fetch: Fetch, photo: Photo, pyramid: Pyramid, placement: Placement) -
     margin = 8 / np.array([across, down])
     visible = ((place_now > margin) & (place_now < 1 - margin)).all(axis=1)
     rows = np.flatnonzero(visible)[:4000]
+    if wide:
+        # The brightest stars are burnt, and closer: they have moved since.
+        rows = rows[len(rows) // 3 :]
     tiles: dict[tuple[int, int], list[int]] = {}
     for row in rows:
         column, line = (place_now[row] * [across, down] // 256).astype(int)
         tiles.setdefault((int(column), int(line)), []).append(int(row))
     # The tiles with the most stars, but from every part of the picture. A mosaic
     # of several degrees is made of many exposures, each with its own distortion.
-    most = 56 if photo.area < 0.1 else 224
-    order = sorted(tiles, key=lambda key: -len(tiles[key]))
+    most = 700 if wide else 56 if photo.area < 0.1 else 224
+    # In a galaxy, those are its crowded core: the brightest stars come first instead.
+    order = sorted(tiles, key=lambda key: min(tiles[key]) if wide else -len(tiles[key]))
     chosen: list[tuple[int, int]] = []
     regions: dict[tuple[int, int], int] = {}
     for key in order:
@@ -938,12 +985,13 @@ def refine(fetch: Fetch, photo: Photo, pyramid: Pyramid, placement: Placement) -
             pixels = np.asarray(image.convert("RGB"), dtype=np.float32)
         if min(pixels.shape[:2]) < 32:
             return []
-        found = find_stars(pixels)
-        if len(found) == 0:
-            return []
-        found[:, 1] = pixels.shape[0] - found[:, 1]
         expected = place_now[tiles[key]] * [across, down] - np.array(key) * 256
         reach = max(3.0, 3.5 * placement.error_arcsec / pixel)
+        if wide:
+            found = brightest_near(pixels, expected, reach)
+        else:
+            found = find_stars(pixels)
+            found[:, 1] = pixels.shape[0] - found[:, 1]
         mine, theirs = pair_up(found, expected, reach)
         corner = np.array(key) * 256
         return [
@@ -959,12 +1007,12 @@ def refine(fetch: Fetch, photo: Photo, pyramid: Pyramid, placement: Placement) -
     target = np.array([pair[1:] for pair in pairs])
     source = to_plane(reference.lon[row], reference.lat[row], placement.ra, placement.dec)
     source = source / placement.half
-    unit = photo.scale_arcsec * float(np.mean(photo.size))
+    unit = photo.scale_arcsec * np.array(photo.size, dtype=float)
     best: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
     for degree, enough, share in ((1, 12, 0.3), *DEGREES):
         if len(row) < enough or spread_share(target, (1, 1)) < share:
             break
-        fit = robust_fit(source, target, degree, 0.004 / unit)
+        fit = robust_fit(source, target * unit, degree, 0.004)
         if fit[1].sum() < enough:
             break
         if best is None or _rms(fit[2][fit[1]]) < 0.88 * _rms(best[2][best[1]]):
@@ -972,7 +1020,8 @@ def refine(fetch: Fetch, photo: Photo, pyramid: Pyramid, placement: Placement) -
     if best is None:
         return placement
     solution, used, residual = best
-    error = _rms(residual[used]) * unit
+    solution = solution / unit
+    error = _rms(residual[used])
     if error > placement.error_arcsec:
         return placement
     return Placement(
@@ -1085,6 +1134,9 @@ def _located(fetch: Fetch, photo: Photo) -> Placed:
             lost.append(reference)
         if placement is not None:
             placement = refine(fetch, photo, pyramid, placement)
+            if photo.area > WIDE_AREA:
+                # The first measure looked for each star in too wide a circle.
+                placement = refine(fetch, photo, pyramid, placement)
             return Placed(photo, pyramid, placement, star_size_arcsec(fetch, photo, pyramid))
     for reference in lost:
         if reference.name != "Gaia DR3":

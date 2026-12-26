@@ -4,6 +4,41 @@
  * the page and never reach the network.
  */
 
+type Decode = (image: ImageBitmapSource, ...rest: unknown[]) => Promise<ImageBitmap>;
+
+/** Tiles made here that are still to be decoded. */
+const ownTiles = new WeakSet<Blob>();
+
+/** Remembers the image that Aladin reads from an answer. */
+function marked(response: Response): Response {
+  const read = response.blob.bind(response);
+  response.blob = async () => {
+    const tile = await read();
+    ownTiles.add(tile);
+    return tile;
+  };
+  return response;
+}
+
+/**
+ * Aladin decodes tiles with their opacity already applied to their colours, then
+ * applies it again on screen: anything half transparent is too dark, and a dark
+ * ring surrounds the images that fade out over a bright background.
+ */
+function decodeWithoutOpacity(): () => void {
+  const original = window.createImageBitmap;
+  if (typeof original !== "function") return () => undefined;
+  const decode = original as unknown as Decode;
+  const straight: Decode = (image, ...rest) =>
+    image instanceof Blob && ownTiles.has(image) && rest.length === 0
+      ? decode.call(window, image, { premultiplyAlpha: "none" })
+      : decode.call(window, image, ...rest);
+  window.createImageBitmap = straight;
+  return () => {
+    if (window.createImageBitmap === straight) window.createImageBitmap = original;
+  };
+}
+
 /** Answers the requests under an address. Returns the function that stops it. */
 export function interceptFetch(
   rootUrl: string,
@@ -14,11 +49,13 @@ export function interceptFetch(
   const localFetch: typeof window.fetch = (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     return url.startsWith(prefix)
-      ? answer(url.slice(prefix.length).split("?")[0]!, url, init)
+      ? answer(url.slice(prefix.length).split("?")[0]!, url, init).then(marked)
       : networkFetch.call(window, input, init);
   };
   window.fetch = localFetch;
+  const decodeAsBefore = decodeWithoutOpacity();
   return () => {
+    decodeAsBefore();
     // Another script may have wrapped fetch since: then leave its chain alone.
     if (window.fetch === localFetch) window.fetch = networkFetch;
   };

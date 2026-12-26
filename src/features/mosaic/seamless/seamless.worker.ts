@@ -2,6 +2,7 @@ import {
   alphaOver,
   emptyCanvas,
   layOver,
+  strengthAt,
   toPixels,
   visibleOnly,
   widenGaps,
@@ -144,6 +145,7 @@ async function build(request: SeamlessRequest): Promise<SeamlessTile> {
   const { slots, files, order, index, photos } = request;
   const surveys = new Map(request.surveys.map((survey) => [survey.slot, survey]));
   const mesh = tileMesh(order, index);
+  const pixel = ORDER_ZERO_PIXEL / 2 ** order;
   const blends = (await Promise.all(files.map(loadBlends)))
     .flat()
     .filter(({ slot, picture }) => (picture ? photos[picture.site] : surveys.get(slot)));
@@ -151,12 +153,12 @@ async function build(request: SeamlessRequest): Promise<SeamlessTile> {
   const layers = visibleOnly(
     slots.flatMap((slot) =>
       blends.flatMap((blend) => {
-        const place = blend.slot === slot ? alphaOver(blend, mesh, TILE_SIZE) : null;
+        const strength = strengthAt(slot, pixel);
+        const place = blend.slot === slot ? alphaOver(blend, mesh, TILE_SIZE, strength) : null;
         return place ? [{ blend, place }] : [];
       }),
     ),
   );
-  const pixel = ORDER_ZERO_PIXEL / 2 ** order;
   const finest = Math.min(
     ...layers.map(
       ({ blend }) => blend.picture?.scale ?? pixel * 2 ** surveys.get(blend.slot)!.depth,

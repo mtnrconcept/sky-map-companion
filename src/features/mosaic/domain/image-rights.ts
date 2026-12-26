@@ -82,6 +82,17 @@ const RIGHTS: ReadonlyMap<LayerSlot, readonly ImageRights[]> = new Map<
     ],
   ],
   [
+    "patch-sloan",
+    [
+      {
+        credit: "Sloan Digital Sky Survey",
+        creditUrl: "https://www.sdss.org/collaboration/",
+        licence: "CC BY",
+        status: "open",
+      },
+    ],
+  ],
+  [
     "rubin",
     [
       {
@@ -108,6 +119,17 @@ const RIGHTS: ReadonlyMap<LayerSlot, readonly ImageRights[]> = new Map<
   ["euclid-south", [euclid("DR1-2026", "dr1-data-credits")]],
   ["euclid-north", [euclid("DR1-2026", "dr1-data-credits")]],
   ["euclid-bulge", [euclid("Q2-2025", "q2-data-credits")]],
+  [
+    "panorama",
+    [
+      {
+        credit: "NASA, ESA, B. Williams (University of Washington)",
+        creditUrl: "https://esahubble.org/images/heic2501a/",
+        licence: "CC BY 4.0",
+        status: "open",
+      },
+    ],
+  ],
   [
     "phat",
     [
