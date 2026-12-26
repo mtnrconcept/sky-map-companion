@@ -610,7 +610,7 @@ export function GlobalMosaicObservatory() {
         </CardContent>
       </Card>
 
-      <div className="grid content-start gap-4">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
         <div
           ref={layersPanelRef}
           tabIndex={-1}
