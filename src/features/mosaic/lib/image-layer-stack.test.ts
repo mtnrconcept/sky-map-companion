@@ -26,7 +26,8 @@ function fakeAladin(failing: ReadonlySet<string> = new Set()) {
   let order: string[] = ["boot"];
   const make = (url: string, alpha: number, successCallback?: () => void): FakeLayer => ({
     url,
-    alpha,
+    // Like Aladin, takes a starting opacity of 0 for a missing one.
+    alpha: alpha || 1,
     successCallback,
     added: false,
     query: failing.has(url) ? Promise.reject(new Error(`down ${url}`)) : Promise.resolve(),
@@ -58,8 +59,8 @@ function fakeAladin(failing: ReadonlySet<string> = new Set()) {
   const api = {
     imageHiPS: (
       _name: string,
-      options: { url: string; opacity: number; successCallback: () => void },
-    ) => make(options.url, options.opacity, options.successCallback),
+      options: { url: string; opacity?: number; successCallback: () => void },
+    ) => make(options.url, options.opacity ?? 1, options.successCallback),
   };
   return {
     api: api as unknown as AladinApi,
@@ -78,18 +79,22 @@ function fakeAladin(failing: ReadonlySet<string> = new Set()) {
 function setup(failing?: ReadonlySet<string>) {
   const sdk = fakeAladin(failing);
   const tiles = new Map<string, () => void>();
+  const patience = new Map<string, string>();
   const onError = vi.fn();
   const stack = createImageLayerStack<Slot>(sdk.api, sdk.aladin, {
     order: ["wide", "sharp", "overlay", "own"],
-    awaitTiles: (url) => new Promise((resolve) => tiles.set(url, resolve)),
+    awaitTiles: (url, _signal, wanted) => {
+      patience.set(url, wanted);
+      return new Promise((resolve) => tiles.set(url, resolve));
+    },
     onChange: vi.fn(),
     onError,
   });
   const paint = async (slot: Slot) => {
     tiles.get(`https://sky.example/${slot}`)?.();
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(600);
   };
-  return { ...sdk, stack, onError, paint };
+  return { ...sdk, stack, onError, paint, patience };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -102,8 +107,9 @@ describe("image layer stack", () => {
     boot("https://sky.example/own");
     stack.set([spec("wide"), spec("overlay"), spec("own")]);
     await vi.advanceTimersByTimeAsync(500);
-    expect(shown()).toEqual(["wide@0", "overlay@1", "own@1"]);
+    expect(shown()).toEqual(["wide@0", "overlay@0", "own@1"]);
     await paint("wide");
+    await paint("overlay");
     expect(shown()).toEqual(["wide@1", "overlay@1", "own@1"]);
   });
 
@@ -122,14 +128,65 @@ describe("image layer stack", () => {
     expect(shown()).toEqual(["sharp@1", "own@1"]);
   });
 
-  it("removes a layer the user hides at once", async () => {
-    const { stack, boot, shown } = setup();
+  it("fades a hidden layer out before removing it", async () => {
+    const { stack, boot, shown, paint } = setup();
     stack.adopt(spec("own"));
     boot("https://sky.example/own");
     stack.set([spec("wide"), spec("own")]);
     await vi.advanceTimersByTimeAsync(500);
+    await paint("wide");
     stack.set([spec("wide")]);
-    expect(shown()).toEqual(["wide@0"]);
+    expect(stack.states().has("own")).toBe(false);
+    await vi.advanceTimersByTimeAsync(250);
+    const [, own] = shown();
+    const opacity = Number(own?.split("@")[1]);
+    expect(opacity).toBeGreaterThan(0.2);
+    expect(opacity).toBeLessThan(0.8);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(shown()).toEqual(["wide@1"]);
+  });
+
+  it("follows the opacity wanted at each zoom step, without a jump", async () => {
+    const { stack, shown, paint, patience } = setup();
+    let wanted = 0;
+    const opacity = () => Number(shown()[0]?.split("@")[1]);
+    stack.fade(() => wanted);
+    stack.set([spec("overlay")]);
+    await vi.advanceTimersByTimeAsync(500);
+    await paint("overlay");
+    expect(patience.get("https://sky.example/overlay")).toBe("first");
+    expect(opacity()).toBe(0);
+    for (const step of [0.3, 0.7, 1, 0.4]) {
+      const before = opacity();
+      wanted = step;
+      stack.fade(() => wanted);
+      await vi.advanceTimersByTimeAsync(48);
+      expect(Math.abs(opacity() - before)).toBeLessThanOrEqual(0.13);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(opacity()).toBeCloseTo(step, 5);
+    }
+  });
+
+  it("stays invisible until its first tiles arrive, then fades in", async () => {
+    const { stack, shown, paint } = setup();
+    stack.set([spec("overlay")]);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(shown()).toEqual(["overlay@0"]);
+    await paint("overlay");
+    expect(shown()).toEqual(["overlay@1"]);
+  });
+
+  it("brings back a layer that is still fading out instead of loading it again", async () => {
+    const { stack, shown, paint, aladin } = setup();
+    stack.set([spec("overlay")]);
+    await vi.advanceTimersByTimeAsync(500);
+    await paint("overlay");
+    stack.set([]);
+    await vi.advanceTimersByTimeAsync(200);
+    stack.set([spec("overlay")]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(shown()).toEqual(["overlay@1"]);
+    expect(aladin.setOverlayImageLayer).toHaveBeenCalledOnce();
   });
 
   it("leaves nothing behind when a layer is cancelled while loading", async () => {
@@ -197,6 +254,7 @@ describe("image layer stack", () => {
     stack.set([spec("overlay"), spec("wide")]);
     await vi.advanceTimersByTimeAsync(500);
     await paint("wide");
+    await paint("overlay");
     expect(shown()).toEqual(["wide@1", "overlay@1"]);
     expect(onError).not.toHaveBeenCalled();
   });

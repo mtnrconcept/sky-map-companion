@@ -46,7 +46,7 @@ describe("HiPS survey registry", () => {
     const slots = HIPS_SURVEYS.flatMap((survey) => survey.layerSlot ?? []);
     expect(new Set(slots).size).toBe(slots.length);
     expect([...slots].sort()).toEqual(
-      LAYER_ORDER.filter((slot) => !slot.startsWith("sky-map")).sort(),
+      LAYER_ORDER.filter((slot) => !slot.startsWith("sky-map") && slot !== "dss2-sharp").sort(),
     );
   });
 

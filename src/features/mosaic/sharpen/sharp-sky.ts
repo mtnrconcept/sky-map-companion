@@ -1,18 +1,22 @@
+import { beginLocalTile } from "../lib/tile-activity";
 import { Recent } from "./recent";
 import type { SharpenReply, SharpenRequest, TileRing } from "./sharpen.worker";
 import { gridIndex, gridPosition, tilePath } from "./tile-grid";
 
 /**
- * A HiPS survey that only exists in the visitor's browser: DSS2 as published
- * down to order 8, moved to its exact place at order 9, then two finer orders
- * computed on demand.
+ * Two HiPS surveys that only exist in the visitor's browser:
+ *   - the background: DSS2 as published down to order 8, moved to its exact
+ *     place at order 9;
+ *   - the detail laid over it: two finer orders, computed on demand. Its missing
+ *     tiles are transparent, so the background shows until they are ready.
  *
- * Aladin loads every tile with window.fetch. Requests to the address below are
- * answered here and never reach the network; the route of the same name sends
- * the few others to the published DSS2. Nothing is stored or copied on a
+ * Aladin loads every tile with window.fetch. Requests to the addresses below
+ * are answered here and never reach the network; the route of the same name
+ * sends the few others to the published DSS2. Nothing is stored or copied on a
  * server, which the DSS2 licence would not allow.
  */
-const SHARP_SKY_PATH = "/api/mosaic/dss2-sharp";
+const BACKGROUND_PATH = "/api/mosaic/dss2";
+const DETAIL_PATH = `${BACKGROUND_PATH}/sharp`;
 const PUBLISHED_ORDER = 9;
 export const SHARP_SKY_ORDER = 11;
 const MAX_WORKERS = 3;
@@ -30,30 +34,35 @@ const ALIGNMENT_PATIENCE_MS = 2_500;
 const FAILURES_BEFORE_PAUSE = 3;
 const PAUSE_MS = 60_000;
 
-const PROPERTIES = [
-  "creator_did = ivo://sky-map/P/DSS2-sharp",
-  "obs_title = DSS2 affiné par Sky Map",
-  "obs_copyright = Digitized Sky Survey - STScI/NASA, Colored & Healpixed by CDS ; Pan-STARRS1 Science Consortium",
-  "hips_version = 1.4",
-  "hips_frame = equatorial",
-  `hips_order = ${SHARP_SKY_ORDER}`,
-  "hips_order_min = 0",
-  "hips_tile_width = 512",
-  "hips_tile_format = jpeg",
-  "hips_status = private master unclonable",
-  "dataproduct_type = image",
-  "dataproduct_subtype = color",
-  "obs_regime = Optical",
-  "",
-].join("\n");
+function properties(name: string, orders: [number, number], format: "jpeg" | "webp"): string {
+  return [
+    `creator_did = ivo://sky-map/P/${name}`,
+    "obs_title = DSS2 affiné par Sky Map",
+    "obs_copyright = Digitized Sky Survey - STScI/NASA, Colored & Healpixed by CDS ; Pan-STARRS1 Science Consortium",
+    "hips_version = 1.4",
+    "hips_frame = equatorial",
+    `hips_order_min = ${orders[0]}`,
+    `hips_order = ${orders[1]}`,
+    "hips_tile_width = 512",
+    `hips_tile_format = ${format}`,
+    "hips_status = private master unclonable",
+    "dataproduct_type = image",
+    "dataproduct_subtype = color",
+    "obs_regime = Optical",
+    "",
+  ].join("\n");
+}
+const BACKGROUND_PROPERTIES = properties("DSS2-aligned", [0, PUBLISHED_ORDER], "jpeg");
+const DETAIL_PROPERTIES = properties("DSS2-sharp", [PUBLISHED_ORDER + 1, SHARP_SKY_ORDER], "webp");
 
 export interface SharpSky {
-  url: string;
+  backgroundUrl: string;
+  detailUrl: string;
   dispose(): void;
 }
 
 export function parseTile(path: string): { order: number; index: number } | null {
-  const match = /^Norder(\d{1,2})\/Dir\d+\/Npix(\d+)\.jpg$/.exec(path);
+  const match = /^Norder(\d{1,2})\/Dir\d+\/Npix(\d+)\.(?:jpg|webp)$/.exec(path);
   return match ? { order: Number(match[1]), index: Number(match[2]) } : null;
 }
 
@@ -76,7 +85,8 @@ export function createSharpSky(
   createWorker: () => Worker = defaultWorker,
 ): SharpSky | null {
   if (!sharpSkySupported()) return null;
-  const root = `${window.location.origin}${SHARP_SKY_PATH}`;
+  const backgroundUrl = `${window.location.origin}${BACKGROUND_PATH}`;
+  const detailUrl = `${window.location.origin}${DETAIL_PATH}`;
   const networkFetch = window.fetch;
   const waiting = new Map<number, (reply: SharpenReply) => void>();
   let nextId = 0;
@@ -220,33 +230,48 @@ export function createSharpSky(
       );
     });
 
-  const answer = async (path: string, init?: RequestInit): Promise<Response> => {
-    if (path === "properties") {
-      return new Response(PROPERTIES, { headers: { "Content-Type": "text/plain" } });
-    }
-    const tile = parseTile(path);
-    if (!tile || tile.order < PUBLISHED_ORDER) {
-      return networkFetch.call(window, `${dss2Url}/${path}`, init);
-    }
+  const text = (content: string) =>
+    new Response(content, { headers: { "Content-Type": "text/plain" } });
+
+  const answerTile = async (url: string, order: number, index: number): Promise<Response> => {
+    const finished = beginLocalTile(url);
     try {
-      const blob = await compute(tile.order, tile.index);
-      return new Response(blob, { headers: { "Content-Type": "image/jpeg" } });
+      const blob = await compute(order, index);
+      return new Response(blob, { headers: { "Content-Type": blob.type } });
     } catch (error) {
-      console.warn("[sharp-sky] tile unavailable", path, error);
+      console.warn("[sharp-sky] tile unavailable", url, error);
       // Aladin keeps showing the DSS2 tile above.
       return new Response(null, { status: 404 });
+    } finally {
+      finished();
     }
   };
+
+  const answer = (url: string, init?: RequestInit): Promise<Response> => {
+    const detailed = url.startsWith(`${detailUrl}/`);
+    const path = url.slice((detailed ? detailUrl : backgroundUrl).length + 1).split("?")[0]!;
+    if (path === "properties") {
+      return Promise.resolve(text(detailed ? DETAIL_PROPERTIES : BACKGROUND_PROPERTIES));
+    }
+    const tile = parseTile(path);
+    if (tile && (detailed ? tile.order > PUBLISHED_ORDER : tile.order === PUBLISHED_ORDER)) {
+      return answerTile(url, tile.order, tile.index);
+    }
+    if (detailed) return Promise.resolve(new Response(null, { status: 404 }));
+    return networkFetch.call(window, `${dss2Url}/${path}`, init);
+  };
+
   const localFetch: typeof window.fetch = (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
-    return url.startsWith(`${root}/`)
-      ? answer(url.slice(root.length + 1).split("?")[0]!)
+    return url.startsWith(`${backgroundUrl}/`)
+      ? answer(url, init)
       : networkFetch.call(window, input, init);
   };
   window.fetch = localFetch;
 
   return {
-    url: root,
+    backgroundUrl,
+    detailUrl,
     dispose() {
       // Another script may have wrapped fetch since: then leave its chain alone.
       if (window.fetch === localFetch) window.fetch = networkFetch;

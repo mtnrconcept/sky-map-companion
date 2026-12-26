@@ -2,6 +2,7 @@ import {
   deepSkyNeeded,
   LAYER_ORDER,
   OPAQUE_SLOTS,
+  opacityAt,
   planLayers,
   type DeepSlot,
   type LayerSlot,
@@ -15,7 +16,7 @@ import {
   type ImageLayerSpec,
   type ImageLayerState,
 } from "./image-layer-stack";
-import { awaitTilesSettled } from "./tile-activity";
+import { awaitTiles } from "./tile-activity";
 
 /** Evaluated during a zoom, not only after it: sharper tiles start loading early. */
 const UPDATE_INTERVAL_MS = 120;
@@ -42,6 +43,11 @@ export interface SkyViewControllerOptions {
   onChange: (snapshot: SkyViewSnapshot) => void;
   /** Called after image layers changed, e.g. to keep a comparison on top. */
   onStackChange?: () => void;
+}
+
+function readPixelScale(aladin: AladinInstance): number | null {
+  const scale = (aladin.getFov()[0] * 3_600) / aladin.getSize()[0];
+  return Number.isFinite(scale) && scale > 0 ? scale : null;
 }
 
 /** Positions seen on screen, on a regular grid. */
@@ -88,6 +94,7 @@ export function createSkyViewController(
   const retryTimers = new Set<ReturnType<typeof setTimeout>>();
   let skyMapVisible = false;
   let deepImagesVisible = true;
+  let sharpeningVisible = true;
   let deepSkyRequested = false;
   let interiors: ReadonlyMap<LayerSlot, SkyMoc> = new Map();
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
@@ -104,7 +111,7 @@ export function createSkyViewController(
 
   const stack = createImageLayerStack<LayerSlot>(api, aladin, {
     order: LAYER_ORDER,
-    awaitTiles: awaitTilesSettled,
+    awaitTiles,
     onChange: () => {
       publish();
       options.onStackChange?.();
@@ -182,6 +189,7 @@ export function createSkyViewController(
       unavailable: new Set([...unavailable, ...absent]),
       skyMapVisible,
       deepImagesVisible,
+      sharpeningVisible,
       refinements,
     });
     stack.set(
@@ -194,7 +202,11 @@ export function createSkyViewController(
   };
 
   function requestUpdate() {
-    if (lifetime.signal.aborted || updateTimer !== undefined) return;
+    if (lifetime.signal.aborted) return;
+    // Opacity follows every zoom step; choosing the layers can wait a little.
+    const scale = readPixelScale(aladin);
+    if (scale !== null) stack.fade((slot) => opacityAt(slot, scale));
+    if (updateTimer !== undefined) return;
     const delay = Math.max(0, UPDATE_INTERVAL_MS - (performance.now() - lastUpdate));
     updateTimer = setTimeout(() => {
       updateTimer = undefined;
@@ -223,6 +235,10 @@ export function createSkyViewController(
     },
     setSkyMapVisible(visible: boolean) {
       skyMapVisible = visible;
+      requestUpdate();
+    },
+    setSharpeningVisible(visible: boolean) {
+      sharpeningVisible = visible;
       requestUpdate();
     },
     setDeepImagesVisible(visible: boolean) {

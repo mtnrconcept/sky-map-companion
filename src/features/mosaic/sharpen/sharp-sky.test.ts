@@ -3,7 +3,7 @@ import { createSharpSky, parseTile, type SharpSky } from "./sharp-sky";
 import type { SharpenReply, SharpenRequest } from "./sharpen.worker";
 
 const DSS2 = "https://mirror.example/dss2";
-const N11 = "Norder11/Dir23400000/Npix23402889.jpg";
+const N11 = "Norder11/Dir23400000/Npix23402889.webp";
 
 class FakeWorker {
   static all: FakeWorker[] = [];
@@ -38,7 +38,8 @@ describe("local sharpened survey", () => {
     sky = createSharpSky(DSS2, () => new FakeWorker() as unknown as Worker);
     return sky!;
   };
-  const get = (path: string) => window.fetch(`${sky!.url}/${path}`);
+  const get = (path: string) => window.fetch(`${sky!.backgroundUrl}/${path}`);
+  const getDetail = (path: string) => window.fetch(`${sky!.detailUrl}/${path}`);
 
   beforeEach(() => {
     FakeWorker.all = [];
@@ -64,11 +65,22 @@ describe("local sharpened survey", () => {
     vi.restoreAllMocks();
   });
 
-  it("describes a survey two orders finer than DSS2", async () => {
+  it("describes the background, and a transparent detail two orders finer", async () => {
     open();
-    const properties = await (await get("properties")).text();
-    expect(properties).toMatch(/hips_order = 11/);
-    expect(properties).toMatch(/hips_tile_format = jpeg/);
+    const background = await (await get("properties")).text();
+    expect(background).toMatch(/hips_order = 9\n/);
+    expect(background).toMatch(/hips_tile_format = jpeg/);
+    const detail = await (await getDetail("properties")).text();
+    expect(detail).toMatch(/hips_order_min = 10\n/);
+    expect(detail).toMatch(/hips_order = 11\n/);
+    expect(detail).toMatch(/hips_tile_format = webp/);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("leaves the wide orders to the background", async () => {
+    open();
+    expect((await getDetail("Norder9/Dir1460000/Npix1462680.webp")).status).toBe(404);
+    expect((await getDetail("Moc.fits")).status).toBe(404);
     expect(network).not.toHaveBeenCalled();
   });
 
@@ -99,11 +111,11 @@ describe("local sharpened survey", () => {
 
   it("computes the finer orders once, and prepares each plate once", async () => {
     open();
-    const response = await get(N11);
+    const response = await getDetail(N11);
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("sharp");
-    await get(N11);
-    await get("Norder11/Dir23400000/Npix23402888.jpg");
+    await getDetail(N11);
+    await getDetail("Norder11/Dir23400000/Npix23402888.webp");
     expect(sent().map(({ kind }) => kind)).toEqual(["plate", "tile", "tile"]);
     const tile = sent()[1];
     // 23402889 is the child 9 of the plate 1462680: row 1, column 2.
@@ -121,7 +133,7 @@ describe("local sharpened survey", () => {
       url.includes("Norder11") ? new Response(null, { status: 404 }) : new Response("tile"),
     );
     open();
-    await get(N11);
+    await getDetail(N11);
     expect(sent()[1]).toMatchObject({ kind: "tile", quarter: { row: 1, column: 0 } });
     expect(
       network.mock.calls.some(([url]) => url.endsWith("Norder10/Dir5850000/Npix5850722.jpg")),
@@ -134,19 +146,19 @@ describe("local sharpened survey", () => {
       return new Response("tile");
     });
     open();
-    expect((await get(N11)).status).toBe(200);
+    expect((await getDetail(N11)).status).toBe(200);
     expect(sent()[0]).toMatchObject({ kind: "plate", panStarrs: null });
     expect(sent()[1]).toMatchObject({ kind: "tile", detail: null });
-    await get("Norder11/Dir23400000/Npix23402888.jpg");
+    await getDetail("Norder11/Dir23400000/Npix23402888.webp");
     const failed = network.mock.calls.filter(([url]) => url.includes("Pan-STARRS")).length;
-    await get("Norder11/Dir23400000/Npix23400000.jpg");
+    await getDetail("Norder11/Dir23400000/Npix23400000.webp");
     expect(network.mock.calls.filter(([url]) => url.includes("Pan-STARRS"))).toHaveLength(failed);
   });
 
   it("reports a missing tile so that Aladin keeps the one above", async () => {
     network.mockRejectedValue(new TypeError("offline"));
     open();
-    expect((await get(N11)).status).toBe(404);
+    expect((await getDetail(N11)).status).toBe(404);
   });
 
   it("leaves every other request alone and cleans up", async () => {
@@ -154,7 +166,7 @@ describe("local sharpened survey", () => {
     await window.fetch("https://elsewhere.example/data.json");
     expect(network).toHaveBeenLastCalledWith("https://elsewhere.example/data.json", undefined);
     for (const worker of FakeWorker.all) worker.respond = false;
-    const pending = get(N11);
+    const pending = getDetail(N11);
     await vi.waitFor(() => expect(sent().some(({ kind }) => kind === "tile")).toBe(true));
     dispose();
     expect((await pending).status).toBe(404);

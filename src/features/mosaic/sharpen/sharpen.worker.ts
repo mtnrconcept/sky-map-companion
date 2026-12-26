@@ -107,13 +107,17 @@ async function buildTile(request: Extract<SharpenRequest, { kind: "tile" }>): Pr
     detail = [part(detail[0]), part(detail[1]), part(detail[2])];
   }
   const pixels = sharpenTile(plate, detail, request.position);
-  return encode(pixels);
+  // Transparent where a tile is missing; Safari answers with PNG instead.
+  return encode(pixels, "image/webp");
 }
 
-function encode(pixels: Uint8ClampedArray<ArrayBuffer>): Promise<Blob> {
+function encode(
+  pixels: Uint8ClampedArray<ArrayBuffer>,
+  type: "image/jpeg" | "image/webp",
+): Promise<Blob> {
   const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
   canvas.getContext("2d")!.putImageData(new ImageData(pixels, TILE_SIZE, TILE_SIZE), 0, 0);
-  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.95 });
+  return canvas.convertToBlob({ type, quality: 0.95 });
 }
 
 async function alignTile(dss2: Blob, panStarrs: Blob): Promise<Blob> {
@@ -125,7 +129,7 @@ async function alignTile(dss2: Blob, panStarrs: Blob): Promise<Blob> {
   for (let i = 0; i < TILE_SIZE * TILE_SIZE; i += 1) {
     for (let c = 0; c < 3; c += 1) pixels[4 * i + c] = planes[c]![i]!;
   }
-  return encode(pixels);
+  return encode(pixels, "image/jpeg");
 }
 
 self.onmessage = ({ data }: MessageEvent<SharpenRequest>) => {

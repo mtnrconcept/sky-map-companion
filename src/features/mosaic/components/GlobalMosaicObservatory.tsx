@@ -19,7 +19,7 @@ import {
   parseIvoaHipsPointer,
   type IvoaHipsPointer,
 } from "../domain/ivoa-hips";
-import { DEEP_MAX_PIXEL_SCALE_ARCSEC, LAYER_ORDER, type LayerSlot } from "../domain/layer-plan";
+import { DEEP_FADE, LAYER_ORDER, type LayerSlot } from "../domain/layer-plan";
 import { SkyMoc } from "../domain/moc";
 import {
   ALADIN_LITE_VERSION,
@@ -82,6 +82,13 @@ function publicSurveySources(): Map<LayerSlot, SurveySource> {
 function describeLayer(slot: LayerSlot): { label: string; provider: string; maxOrder?: number } {
   const survey = surveyForLayer(slot);
   if (survey) return survey;
+  if (slot === "dss2-sharp") {
+    return {
+      label: "Étoiles et détails affinés",
+      provider: "Pan-STARRS",
+      maxOrder: SHARP_SKY_ORDER,
+    };
+  }
   if (slot === "sky-map") {
     return { label: SKY_MAP_LABEL, provider: "Sky Map", maxOrder: GLOBAL_MOSAIC_MAX_ORDER };
   }
@@ -157,7 +164,7 @@ export function GlobalMosaicObservatory() {
   const [deepHipsPointer, setDeepHipsPointer] = useState<IvoaHipsPointer | null>(null);
   const [mirrorHost, setMirrorHost] = useState<string | null>(null);
   const [layerSnapshot, setLayerSnapshot] = useState<SkyViewSnapshot>(NO_LAYERS);
-  const backgroundRef = useRef<{ mirrorUrl: string; sharpSky: SharpSky | null } | null>(null);
+  const sharpSkyRef = useRef<SharpSky | null>(null);
   const [sharpened, setSharpened] = useState(false);
   const [deepImagesVisible, setDeepImagesVisible] = useState(true);
   const [skyMapVisible, setSkyMapVisible] = useState(false);
@@ -279,14 +286,17 @@ export function GlobalMosaicObservatory() {
       ]);
       if (cancelled) return;
       const sharpSky = mirror.verified ? createSharpSky(mirror.url) : null;
-      backgroundRef.current = { mirrorUrl: mirror.url, sharpSky };
+      sharpSkyRef.current = sharpSky;
       setSharpened(sharpSky !== null);
       // Aladin starts on a server that has just answered: a stalled survey
       // would block its whole image queue. Our own server is the last resort.
       const initial: { slot: LayerSlot; source: SurveySource } = mirror.verified
         ? {
             slot: "dss2",
-            source: { url: sharpSky?.url ?? mirror.url, label: describeLayer("dss2").label },
+            source: {
+              url: sharpSky?.backgroundUrl ?? mirror.url,
+              label: describeLayer("dss2").label,
+            },
           }
         : {
             slot: "sky-map",
@@ -327,6 +337,12 @@ export function GlobalMosaicObservatory() {
         onStackChange: () => restoreImageOrderRef.current(),
       });
       controllerRef.current = controller;
+      if (sharpSky) {
+        controller.addSurvey("dss2-sharp", {
+          url: sharpSky.detailUrl,
+          label: describeLayer("dss2-sharp").label,
+        });
+      }
       setOverlayConnection({ api, aladin });
       // Precise click identification is independent of the all-sky catalogues.
       const identifier = createStellarIdentifier(aladin);
@@ -394,8 +410,8 @@ export function GlobalMosaicObservatory() {
       controllerRef.current = null;
       stellarIdentifierRef.current?.dispose();
       stellarIdentifierRef.current = null;
-      const sharpSky = backgroundRef.current?.sharpSky;
-      backgroundRef.current = null;
+      const sharpSky = sharpSkyRef.current;
+      sharpSkyRef.current = null;
       const aladin = aladinRef.current;
       aladinRef.current = null;
       sharpSky?.dispose();
@@ -426,13 +442,9 @@ export function GlobalMosaicObservatory() {
   };
 
   const toggleSharpening = (enabled: boolean) => {
-    const background = backgroundRef.current;
-    if (!background?.sharpSky) return;
+    if (!sharpSkyRef.current) return;
     setSharpened(enabled);
-    controllerRef.current?.addSurvey("dss2", {
-      url: enabled ? background.sharpSky.url : background.mirrorUrl,
-      label: describeLayer("dss2").label,
-    });
+    controllerRef.current?.setSharpeningVisible(enabled);
   };
 
   const toggleDeepImages = (visible: boolean) => {
@@ -453,8 +465,8 @@ export function GlobalMosaicObservatory() {
       const aladin = aladinRef.current;
       if (!aladin || !target) return;
       aladin.gotoRaDec(target[0], target[1]);
-      // Just past the zoom level at which deep images appear on this screen.
-      aladin.setFoV((DEEP_MAX_PIXEL_SCALE_ARCSEC * 0.9 * aladin.getSize()[0]) / 3_600);
+      // The widest view at which deep images are fully visible on this screen.
+      aladin.setFoV((DEEP_FADE.to * 0.95 * aladin.getSize()[0]) / 3_600);
     } catch (reason) {
       console.warn("[global-mosaic] deep images unavailable", reason);
     }
@@ -698,11 +710,9 @@ export function GlobalMosaicObservatory() {
                     <Badge variant="outline" className="shrink-0">
                       {layerSnapshot.layers.get(slot) === "loading"
                         ? "chargement"
-                        : slot === "dss2" && sharpened
-                          ? `N${SHARP_SKY_ORDER}`
-                          : layer.maxOrder !== undefined
-                            ? `N${layer.maxOrder}`
-                            : "actif"}
+                        : layer.maxOrder !== undefined
+                          ? `N${layer.maxOrder}`
+                          : "actif"}
                     </Badge>
                   </li>
                 );

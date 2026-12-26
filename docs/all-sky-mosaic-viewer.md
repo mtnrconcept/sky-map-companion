@@ -18,20 +18,32 @@ Un seul relevé, DSS2, sert de fond à tous les zooms : les couleurs ne changent
 
 DSS2 s'arrête à 0,8″/pixel (niveau N9) et ses étoiles sont floues. Le dossier `sharpen/` en calcule une version plus fine :
 
-| Niveau     | Contenu                                                                      |
-| ---------- | ---------------------------------------------------------------------------- |
-| N0 à N8    | DSS2 publié                                                                  |
-| N9         | DSS2 recalé sur les étoiles de Pan-STARRS (il est décalé de 0,6″ en moyenne) |
-| N10 et N11 | nébuleuses et couleurs de DSS2, étoiles et relief fin de Pan-STARRS          |
+| Couche           | Niveaux    | Contenu                                                                                        |
+| ---------------- | ---------- | ---------------------------------------------------------------------------------------------- |
+| fond             | N0 à N8    | DSS2 publié                                                                                    |
+| fond             | N9         | DSS2 recalé sur les étoiles de Pan-STARRS (il est décalé de 0,6″ en moyenne)                   |
+| détail au-dessus | N10 et N11 | nébuleuses et couleurs de DSS2, étoiles et relief fin de Pan-STARRS ; transparent en attendant |
 
 - `recipe.ts` décrit les étapes, `align.ts` mesure le décalage, `filters.ts` contient les filtres.
-- `sharp-sky.ts` se présente à Aladin comme un relevé ordinaire : il répond lui-même aux adresses `/api/mosaic/dss2-sharp/…` et confie le calcul à trois processus en arrière-plan. La tuile DSS2 reste affichée en attendant.
+- `sharp-sky.ts` présente ces deux couches à Aladin comme des relevés ordinaires : il répond lui-même aux adresses `/api/mosaic/dss2/…` et confie le calcul à trois processus en arrière-plan.
 - Rien n'est stocké ni recopié sur un serveur : la licence de DSS2 ne le permet pas.
 - Pan-STARRS s'arrête à −30° de déclinaison. Plus au sud, ou s'il ne répond pas, DSS2 est seulement lissé.
 
+## Apparition progressive
+
+Rien n'apparaît d'un coup : l'opacité de chaque couche dépend du zoom (`opacityAt` dans `domain/layer-plan.ts`).
+
+| Couche                          | Invisible à partir de | Entièrement visible à |
+| ------------------------------- | --------------------- | --------------------- |
+| détail du fond                  | 0,8″ par pixel        | 0,4″ par pixel        |
+| Webb, Hubble, Euclid            | 0,6″ par pixel        | 0,2″ par pixel        |
+| publications Sky Map détaillées | 6″ par pixel          | 3″ par pixel          |
+
+Le chargement commence dès le début du fondu. Après un zoom brusque, une couche attend ses premières images puis monte en une demi-seconde. Elle s'efface de la même façon avant d'être retirée de la mémoire.
+
 ## Images ultra-détaillées
 
-Elles apparaissent sous 0,25″ par pixel d'écran, quand le fond n'a plus de détail à donner. Du dessous vers le dessus : Euclid Q1, Euclid DR1, Hubble, PHAT, COSMOS-Web, Webb. Une image entièrement cachée par une autre n'est pas téléchargée.
+Elles sont entièrement visibles sous 0,2″ par pixel d'écran, quand le fond n'a plus de détail à donner. Du dessous vers le dessus : Euclid Q1, Euclid DR1, Hubble, PHAT, COSMOS-Web, Webb. Une image entièrement cachée par une autre n'est pas téléchargée.
 
 Rien n'est copié : les tuiles restent chez leurs producteurs, qui sont crédités sous la carte. Euclid Q1 est sous licence CC BY-NC 3.0 IGO, donc sans usage commercial.
 
