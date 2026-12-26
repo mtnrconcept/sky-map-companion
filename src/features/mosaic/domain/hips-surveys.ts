@@ -21,6 +21,8 @@ export interface HipsSurvey {
   provider: string;
   waveband: string;
   maxOrder: number;
+  /** Format of its tiles, given only where the map reads them itself; PNG if absent. */
+  extension?: "jpg" | "png";
   coverage: HipsCoverage;
   referenceRole: HipsReferenceRole;
   /** Place of this survey in the federated map; absent for comparison-only surveys. */
@@ -38,10 +40,29 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     provider: "CDS / Pan-STARRS",
     waveband: "Optique",
     maxOrder: 11,
+    extension: "jpg",
     coverage: "wide",
     referenceRole: "wide",
+    layerSlot: "patch-north",
     description:
-      "Étoiles fines au nord de −30°. Leur netteté est reportée sur le fond DSS2, pas leurs couleurs.",
+      "Étoiles fines au nord de −30°. Leur netteté est reportée sur le fond DSS2, qu'elles remplacent là où il est surexposé.",
+    credit: { text: "PS1 Science Consortium", url: "https://panstarrs.stsci.edu/" },
+  },
+  {
+    id: "CDS/P/Skymapper/DR4/color",
+    serviceUrl: "https://alasky.cds.unistra.fr/Skymapper/DR4/CDS_P_Skymapper_DR4_color",
+    label: "SkyMapper DR4",
+    provider: "CDS / SkyMapper",
+    waveband: "Optique",
+    maxOrder: 10,
+    coverage: "wide",
+    referenceRole: "wide",
+    layerSlot: "patch-south",
+    description: "Ciel austral. Remplace le fond DSS2 autour des photos là où il est surexposé.",
+    credit: {
+      text: "SkyMapper, Australian National University",
+      url: "https://skymapper.anu.edu.au/",
+    },
   },
   {
     id: "CDS/P/DESI-Legacy-Surveys/DR10/color",

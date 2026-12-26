@@ -10,8 +10,9 @@ Pictures are laid one over the other, the finest on top. For each of them:
      entirely at its border and only partly in its middle;
   2. it becomes gradually transparent towards its border, without the shape of
      a frame;
-  3. where DSS2 is burnt out, the relief of the nebula seen by Pan-STARRS is
-     allowed around it.
+  3. where DSS2 is burnt out around it, another survey takes its place: only the
+     relief seen by Pan-STARRS in a nebula ("halo"), the survey itself in a
+     cluster of stars or a galaxy ("patch").
 
 Only the corrections are written: smooth grids of about a kilobyte for each
 picture. No image is copied.
@@ -56,6 +57,13 @@ logger = logging.getLogger("sky_seamless_catalog")
 _CDS = "https://alasky.cds.unistra.fr"
 DSS2 = (f"{_CDS}/DSS/DSSColor", "jpg", 9)
 PAN_STARRS = (f"{_CDS}/Pan-STARRS/DR1/color-i-r-g", "jpg", 9)
+PAN_STARRS_LIMIT_DEG = -29.5
+# What replaces a burnt DSS2 under the pictures, on each side of this limit. The
+# bright areas of the DESI Legacy Surveys are full of holes and of pure colours.
+PATCH_SURVEYS = {
+    "patch-north": (f"{_CDS}/Pan-STARRS/DR1/color-i-r-g", "jpg", 11),
+    "patch-south": (f"{_CDS}/Skymapper/DR4/CDS_P_Skymapper_DR4_color", "png", 10),
+}
 # Large surveys are described by cells of this order.
 SURVEY_ORDER = 4
 FINEST_ORDER = 13
@@ -63,6 +71,7 @@ FINEST_ORDER = 13
 SHARD_ORDER = 2
 # From the bottom to the top.
 SLOTS = (
+    *PATCH_SURVEYS,
     "rubin",
     "ground",
     "euclid-q1",
@@ -106,6 +115,17 @@ HIGHLIGHT = 185.0
 SHADOW_LIFT = 0.8
 CONTRAST_FLOOR = 60.0
 CONTRAST_RANGE = (0.55, 1.6)
+
+# Around a picture, in shares of its size, itself of at least three arcminutes.
+PATCH_REACH = 1.3
+SMALLEST_PATCH_DEG = 0.05
+# Share of the area of a picture under which a patch is not worth it.
+SMALLEST_GAIN = 0.03
+LOUDEST_TINT = 26.0
+# In arcseconds: holes in the stars, the smallest burnt area, the coarsest patch.
+PIERCED_CORE = 2.4
+BURNT_GRAIN = 8.0
+WIDEST_PATCH_PIXEL = 8.0
 
 PIXEL_ORDER_9_ARCSEC = math.sqrt(4 * math.pi / 12) * 180 / math.pi * 3600 / (2**9 * TILE_SIZE)
 Fetch = Callable[[str], bytes | None]
@@ -406,6 +426,77 @@ def pan_starrs_relief(pixels: np.ndarray, pixel_arcsec: float) -> np.ndarray:
     return np.stack([np.interp(tone, stops, palette[:, c]) for c in range(3)], axis=-1)
 
 
+def clean_patch(pixels: np.ndarray, pixel_arcsec: float) -> np.ndarray:
+    """Survey without the pierced cores of its stars nor its loud colours.
+
+    The viewer does the same, see seamless/patch.ts.
+    """
+    colours = pixels[..., :3].astype(float)
+    lowest = colours.min(axis=-1)
+    # Closer than that, a core is less than two pixels wide: nothing is seen.
+    if pixel_arcsec < 1.7:
+        around = blur(lowest, PIERCED_CORE / pixel_arcsec)
+        pierced = (lowest < 30) & (around > 50)
+        # The compression has filled the smallest ones a little: they are left magenta.
+        magenta = colours[..., [0, 2]].min(axis=-1) - colours[..., 1] > 50
+        pierced |= magenta & (lowest < 0.65 * around) & (around > 200)
+        reach = max(1, round(0.8 / pixel_arcsec))
+        hole = ndimage.maximum_filter(pierced.astype(float), 2 * reach + 1)
+        hole = np.clip(1.4 * blur(hole, 0.6), 0, 1)
+        reach = max(1, round(1.6 / pixel_arcsec))
+        rim = 0.95 * ndimage.maximum_filter(lowest, 2 * reach + 1)
+        colours += (np.maximum(colours, rim[..., None]) - colours) * hole[..., None]
+    light = colours.mean(axis=-1, keepdims=True)
+    tint = 0.6 * (colours - light)
+    strongest = np.abs(tint).max(axis=-1, keepdims=True)
+    tint *= LOUDEST_TINT * np.tanh(strongest / LOUDEST_TINT) / np.maximum(strongest, 1e-3)
+    return np.concatenate([light + tint, pixels[..., 3:]], axis=-1)
+
+
+def patch_defects(
+    pixels: np.ndarray, burnt: np.ndarray, surroundings: float, pixel_arcsec: float
+) -> np.ndarray:
+    """Gaps of a survey, pierced hearts of its brightest stars, patches of a strange colour."""
+    colours = pixels[..., :3].astype(float)
+    highest, lowest = colours.max(axis=-1), colours.min(axis=-1)
+    light = colours.mean(axis=-1)
+
+    def wide(defect: np.ndarray) -> np.ndarray:
+        return ndimage.uniform_filter(defect.astype(float), 9) > 0.6
+
+    tint = blur(colours - light[..., None], 3)
+    usual = np.median(tint[burnt], axis=0) if burnt.any() else 0.0
+    missing = (pixels[..., 3] < 128) | (highest <= 2)
+    pure = (highest > 200) & (lowest < 30)
+    strange = np.abs(tint - usual).max(axis=-1) > 30
+    # Small dark gaps between the stars are the sky, but not in a burnt area.
+    dark = (light < np.clip(0.7 * surroundings, 20, 60)) | (lowest < 20)
+    width = min(5, round(4 / pixel_arcsec))
+    if width > 0:
+        dark = ndimage.binary_opening(dark, iterations=width)
+    # The heart of a bright star, wider than what clean_patch repairs.
+    pierced = (lowest < 30) & (blur(lowest, max(5 / pixel_arcsec, 1.5)) > 75)
+    if pixel_arcsec < 1.7:
+        pierced = ndimage.binary_opening(pierced)
+    return wide(missing) | wide(pure) | strange | (dark & burnt) | pierced
+
+
+def melts(
+    background: np.ndarray, patch: np.ndarray, alpha: np.ndarray, pixel_arcsec: float
+) -> bool:
+    """Stars hide the step at the border of a patch, the smooth glow of a nebula does not."""
+    border = alpha * (1 - alpha)
+    glow = blur(background, 2 * BURNT_GRAIN / pixel_arcsec)
+    other = blur(patch, 2 * BURNT_GRAIN / pixel_arcsec)
+
+    def at_border(values: np.ndarray) -> float:
+        return float((values.mean(axis=-1) * border).sum() / max(border.sum(), 1e-6))
+
+    step = at_border(np.abs(glow - other))
+    grain = at_border(np.abs(background - glow))
+    return step < 30 or grain > 0.2 * step
+
+
 @dataclass
 class Halo:
     """Around a group, where the relief of Pan-STARRS replaces a burnt DSS2."""
@@ -453,6 +544,11 @@ class Workshop:
     def survey_pixels(
         self, slot: str, pixel_arcsec: float, lon: np.ndarray, lat: np.ndarray
     ) -> np.ndarray:
+        if slot in PATCH_SURVEYS:
+            root, extension, finest = PATCH_SURVEYS[slot]
+            order = order_for(pixel_arcsec, finest)
+            pixels = sample(self.fetch, root, extension, order, lon, lat)
+            return clean_patch(pixels, pixel_arcsec)
         order = order_for(pixel_arcsec, FINEST_ORDER)
         pixels = sample(self.fetch, self.surveys[slot].url, "png", order, lon, lat)
         if slot == "euclid-dr1":
@@ -480,13 +576,11 @@ class Workshop:
         result[inside] = image[rows, columns]
         return result
 
-    def blend(
-        self, slot: str, picture: dict[str, Any], below: Sequence[Entry]
-    ) -> tuple[Entry, Halo | None] | None:
-        frame = Frame(picture["ra"], picture["dec"], picture["half"])
-        x, y = frame.grid(PICTURE_RASTER)
-        lon, lat = frame.sky(x, y)
-        pixel = 2 * frame.half / (PICTURE_RASTER - 1) * 3600
+    def observed(
+        self, picture: dict[str, Any], frame: Frame
+    ) -> tuple[np.ndarray, np.ndarray, float] | None:
+        """Pixels of a picture, which ones are of any use, and its size in pixels."""
+        lon, lat = frame.sky(*frame.grid(PICTURE_RASTER))
         pixels = self.picture_pixels(picture, frame, lon, lat)
         observed = pixels[..., 3] > 128
         size = math.sqrt(observed.sum())
@@ -494,7 +588,19 @@ class Workshop:
         observed = ndimage.binary_opening(observed)
         if observed.sum() < 0.1 * size**2 or size < 12:
             return None
-        halo = self.halo(frame, observed, size) if frame.dec > -29.5 else None
+        return pixels, observed, size
+
+    def blend(
+        self, slot: str, picture: dict[str, Any], below: Sequence[Entry]
+    ) -> tuple[Entry, Halo | None] | None:
+        frame = Frame(picture["ra"], picture["dec"], picture["half"])
+        found = self.observed(picture, frame)
+        if found is None:
+            return None
+        pixels, observed, size = found
+        lon, lat = frame.sky(*frame.grid(PICTURE_RASTER))
+        pixel = 2 * frame.half / (PICTURE_RASTER - 1) * 3600
+        halo = self.halo(frame, observed, size)
         target = self.background(lon, lat, pixel, below, [halo] if halo else [])
         covered = np.zeros(lon.shape)
         for other in below:
@@ -551,6 +657,21 @@ class Workshop:
         fade = self.fade(filled, depth, border, level + correction, background, starry)
         alpha = smoothstep(fade) * filled
 
+        return self.entry(slot, frame, filled, alpha, correction, level, size, 0.05 * size)
+
+    @staticmethod
+    def entry(
+        slot: str,
+        frame: Frame,
+        filled: np.ndarray,
+        alpha: np.ndarray,
+        correction: np.ndarray,
+        level: np.ndarray,
+        size: float,
+        finest: float,
+    ) -> Entry:
+        """Small grids: ten cells for the colours across a size, the opacity is finer."""
+        count = len(filled)
         x, y = frame.grid(count)
         row, column = np.nonzero(filled)
         left, right = x[row, column].min(), x[row, column].max()
@@ -566,7 +687,7 @@ class Workshop:
             int(np.clip(math.ceil((right - left) / cell) + 1, 3, 28)),
             int(np.clip(math.ceil((top - bottom) / cell) + 1, 3, 28)),
         )
-        nodes = int(np.clip(math.ceil(2 / (0.05 * size * 2 / (count - 1))), 20, 240))
+        nodes = int(np.clip(math.ceil((count - 1) / finest), 20, 240))
         node_x, node_y = np.meshgrid(np.linspace(0, 1, nodes), np.linspace(0, 1, nodes))
         opacity = np.clip(read_grid(alpha, node_x, node_y), 0, 1)
         return Entry(slot, frame, opacity, (left, bottom, right, top), grid)
@@ -611,6 +732,8 @@ class Workshop:
 
     def halo(self, frame: Frame, observed: np.ndarray, side: float) -> Halo | None:
         """Only around pictures laid on a burnt background that Pan-STARRS can replace."""
+        if frame.dec <= PAN_STARRS_LIMIT_DEG:
+            return None
         size = side * 2 / (len(observed) - 1) * frame.half
         around = Frame(frame.ra, frame.dec, frame.half + 1.3 * size)
         count = 300
@@ -649,6 +772,106 @@ class Workshop:
         edge = np.minimum(1 - np.abs(x), 1 - np.abs(y))
         strength *= smoothstep(edge / 0.15)
         return Halo(around, np.clip(read_grid(strength, node_x, node_y), 0, 1))
+
+    def patch(self, picture: dict[str, Any], others: Sequence[Entry]) -> Entry | None:
+        """Another survey under a picture, where it leaves a burnt DSS2 in sight.
+
+        Star clusters and the cores of galaxies are a white stain in DSS2, and the
+        picture laid over them would be surrounded by a white ring.
+        """
+        inner = Frame(picture["ra"], picture["dec"], picture["half"])
+        found = self.observed(picture, inner)
+        if found is None:
+            return None
+        _, observed, side = found
+        depth = ndimage.distance_transform_edt(np.pad(observed, 1))[1:-1, 1:-1]
+        shown = smoothstep(depth / (FEATHER * side))
+        size = max(side * 2 / (PICTURE_RASTER - 1) * inner.half, SMALLEST_PATCH_DEG)
+        frame = Frame(inner.ra, inner.dec, inner.half + PATCH_REACH * size)
+        count = 500
+        lon, lat = frame.sky(*frame.grid(count))
+        pixel = 2 * frame.half / (count - 1) * 3600
+        background = self.background(lon, lat, pixel, [], [])
+        alpha = self.stain(background, alpha_at(shown, inner, lon, lat), size, pixel)
+        left = alpha.copy()
+        for other in others:
+            left *= 1 - alpha_at(other.alpha, other.frame, lon, lat)
+        hidden = alpha_at(shown, inner, lon, lat)
+
+        def is_useful(replaced: np.ndarray) -> bool:
+            return (replaced * (1 - hidden)).sum() > SMALLEST_GAIN * max((hidden > 0).sum(), 1)
+
+        zone = (left > 0.3) & (hidden < 0.95)
+        # In a very wide field, a survey shows nothing but its countless stars.
+        if pixel > WIDEST_PATCH_PIXEL or not is_useful(left) or not zone.any():
+            return None
+        if self.halo(inner, observed, side) is not None:
+            return None
+        around = float(np.median(background.mean(axis=-1)[(alpha < 0.05) & (hidden == 0)]))
+        slot = "patch-north" if frame.dec > PAN_STARRS_LIMIT_DEG else "patch-south"
+        root, extension, finest = PATCH_SURVEYS[slot]
+        seen = sample(self.fetch, root, extension, order_for(pixel, finest), lon, lat)
+        darkest = seen[..., :3].min(axis=-1)
+        defects = patch_defects(seen, alpha > 0.9, around, pixel)
+        white = ndimage.uniform_filter((darkest > 248).astype(float), 9) > 0.6
+        blind = np.median(seen[..., :3].mean(axis=-1)[zone]) < around + 5
+        if defects[zone].mean() > 0.1 or white[zone].mean() > 0.2 or blind:
+            return None
+        reach = max(1, round(10 / pixel))
+        damaged = ndimage.binary_dilation(defects, iterations=reach).astype(float)
+        sound = 1 - blur(damaged, 0.5 * reach)
+        # Where it only sees its own noise, cut at zero.
+        noise = blur((darkest < 8).astype(float), BURNT_GRAIN / pixel)
+        sound *= 1 - smoothstep((noise - 0.03) / 0.09)
+        if not is_useful(left * sound):
+            return None
+        pixels = clean_patch(seen, pixel)
+        patch = self.match_patch(slot, frame, pixels[..., :3], background, alpha * sound, pixel)
+        result = apply(patch, lon, lat, pixels)[..., :3]
+        return patch if melts(background, result, alpha * sound, pixel) else None
+
+    @staticmethod
+    def stain(
+        background: np.ndarray, shown: np.ndarray, size: float, pixel_arcsec: float
+    ) -> np.ndarray:
+        """How burnt the background is, only in the stains that touch a picture."""
+        burnt = smoothstep((blur(background.min(axis=-1), BURNT_GRAIN / pixel_arcsec) - 90) / 80)
+        near = ndimage.binary_dilation(shown > 0.02, iterations=max(1, int(15 / pixel_arcsec)))
+        labels, number = ndimage.label(burnt > 0.2)
+        touched = np.isin(np.arange(number + 1), labels[near])
+        touched[0] = False
+        kept = ndimage.binary_dilation(touched[labels], iterations=3)
+        burnt = burnt * np.clip(1.2 * blur(kept.astype(float), 3), 0, 1)
+        far = ndimage.distance_transform_edt(shown < 0.3) * pixel_arcsec / 3600 / size
+        # Nebulae may be burnt much further away.
+        return blur(burnt, BURNT_GRAIN / pixel_arcsec) * smoothstep((PATCH_REACH - far) / 0.6)
+
+    def match_patch(
+        self,
+        slot: str,
+        frame: Frame,
+        pixels: np.ndarray,
+        background: np.ndarray,
+        alpha: np.ndarray,
+        pixel_arcsec: float,
+    ) -> Entry:
+        """The patch keeps its own look, in the shade and at the level of its border."""
+        size = math.sqrt((alpha > 0.05).sum())
+        border = alpha * (1 - alpha) + 1e-4 * (alpha > 0.02)
+        weight = blur(border, 0.15 * size)[..., None] + 1e-12
+        outside = blur(background * border[..., None], 0.15 * size) / weight
+        inside = blur(pixels * border[..., None], 0.15 * size) / weight
+        light = outside.mean(axis=-1, keepdims=True)
+        shade = np.clip((outside + 1) / (light + 1), 0.6, 1.4)
+        change = np.clip(0.6 * (light - inside.mean(axis=-1, keepdims=True)), -25, 30)
+        level = blur(pixels, 0.05 * size)
+        own = level.mean(axis=-1, keepdims=True)
+        after = np.clip(own + change * np.clip((BRIGHTEST_PICTURE - own) / 60, 0, 1), 0, 235)
+        filled = ndimage.binary_dilation(alpha > 0.002, iterations=2)
+        finest = 1.2 * BURNT_GRAIN / pixel_arcsec
+        return self.entry(
+            slot, frame, filled, alpha, after * shade - level, level, size, finest
+        )
 
     def survey_part(
         self, slot: str, below: Sequence[Entry], frame: Frame, size_deg: float
@@ -831,6 +1054,16 @@ def _blend_stack(
     return entries, halos
 
 
+def _patch_stack(pictures: list[dict[str, Any]]) -> list[Entry]:
+    assert _workshop is not None
+    patches: list[Entry] = []
+    # The largest picture comes first: its patch often serves the others.
+    for picture in sorted(pictures, key=lambda item: -item["half"]):
+        patch = _workshop.patch(picture, patches)
+        patches += [patch] if patch is not None else []
+    return patches
+
+
 def _blend_part(slot: str, frame: Frame, size: float, lower: list[Entry]) -> Entry | None:
     assert _workshop is not None
     return _workshop.survey_part(slot, lower, frame, size)
@@ -975,7 +1208,12 @@ def build(
     done: dict[str, list[Entry]] = {}
     halos: list[Halo] = []
     with ProcessPoolExecutor(workers, initializer=_start_worker, initargs=(cache,)) as pool:
-        for slot in SLOTS:
+        done.update({slot: [] for slot in PATCH_SURVEYS})
+        for patches in pool.map(_patch_stack, stacks(placed), chunksize=4):
+            for patch in patches:
+                done[patch.slot].append(patch)
+        logger.info(json.dumps({slot: len(done[slot]) for slot in PATCH_SURVEYS}))
+        for slot in SLOTS[len(PATCH_SURVEYS) :]:
             lower = [entry for entries in done.values() for entry in entries]
 
             def near(frame: Frame, lower: list[Entry] = lower) -> list[Entry]:
@@ -1006,7 +1244,7 @@ def build(
         path.unlink()
     files: dict[str, list[Entry | Halo]] = {"halos": list(halos)}
     for slot, entries in done.items():
-        kind = "surveys" if slot in surveys else "pictures"
+        kind = "surveys" if slot in surveys or slot in PATCH_SURVEYS else "pictures"
         for entry in entries:
             for cell in shards_of(entry.frame, SHARD_ORDER):
                 files.setdefault(f"{kind}-{cell}", []).append(entry)
@@ -1020,6 +1258,15 @@ def build(
         visible, opaque = seen_cells(entries, INTERIOR_ORDER)
         if slot in surveys:
             records[slot]["interior"] = compact_cells(opaque, INTERIOR_ORDER)
+            continue
+        if slot in PATCH_SURVEYS:
+            records[slot] = {
+                "slot": slot,
+                "url": PATCH_SURVEYS[slot][0],
+                "coverage": compact_cells(visible, INTERIOR_ORDER),
+                "interior": {},
+                "targets": [],
+            }
             continue
         finest = [e for e in entries if e.picture and e.picture["star_arcsec"] <= 0.25]
         records[slot] = {

@@ -1,4 +1,4 @@
-import { DEEP_SLOTS, type DeepSlot } from "../domain/layer-plan";
+import { DEEP_SLOTS, isPatchSlot, type DeepSlot } from "../domain/layer-plan";
 import { hipsMirrors } from "../lib/hips-moc";
 import {
   canComputeTiles,
@@ -17,7 +17,8 @@ import type { PublishedTile, SeamlessReply, SeamlessRequest } from "./seamless.w
  * with the small files of scripts/deep-sky/seamless_catalog.py:
  *   - the pictures of the space agencies and observatories, read from their own
  *     servers and drawn at their exact place;
- *   - the large surveys, whose published tiles are only corrected.
+ *   - the large surveys, whose published tiles are only corrected;
+ *   - under some pictures, a survey that replaces a burnt DSS2.
  */
 const ROOT_PATH = "/api/mosaic/deep";
 /** Coarser tiles would only be seen before the images begin to appear. */
@@ -72,6 +73,8 @@ export interface DeepSource {
   url: string | null;
   label: string;
   maxOrder: number;
+  /** Format of the tiles of a survey, PNG if absent. */
+  extension?: "jpg" | "png";
   credit: string;
 }
 
@@ -97,11 +100,12 @@ export function createSeamlessSky(
   /** The published tile of each survey, or the one that contains the wanted one. */
   const published = (order: number, index: number): PublishedTile[] =>
     slots.flatMap((slot) => {
-      const { url, maxOrder } = sources.get(slot)!;
+      const { url, maxOrder, extension = "png" } = sources.get(slot)!;
       if (url === null) return [];
       const depth = Math.max(0, order - maxOrder);
-      const path = tilePath(order - depth, Math.floor(index / 4 ** depth), "png");
-      return { slot, depth, sources: hipsMirrors(url).map((mirror) => `${mirror}/${path}`) };
+      const path = tilePath(order - depth, Math.floor(index / 4 ** depth), extension);
+      const addresses = hipsMirrors(url).map((mirror) => `${mirror}/${path}`);
+      return { slot, depth, patch: isPatchSlot(slot), sources: addresses };
     });
 
   const tiles = new Recent<string, Blob | null>(KEPT_TILES);

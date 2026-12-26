@@ -264,3 +264,88 @@ def test_a_survey_with_natural_colours_keeps_its_hues(slot: str, tinted: bool) -
     after = middle[:3] + middle[3:]
     assert after.mean() < golden.mean() - 10
     assert (abs(after[0] / after[2] - 2.5) > 0.2) == tinted
+
+
+class StainedSky:
+    """A cluster burnt out in DSS2, that other surveys see as a softer glow."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, others: dict[str, float], radius=0.07):
+        self.radius = radius
+        self.others = others
+        self.workshop = seamless.Workshop(FakeSky({"a": 90}), SURVEYS)
+        monkeypatch.setattr(seamless, "sample", self.sample)
+        # So smooth a glow would be taken for a nebula.
+        monkeypatch.setattr(self.workshop, "halo", lambda *_: None)
+
+    def sample(self, fetch, root, extension, order, lon, lat) -> np.ndarray:
+        x, y = seamless.Frame(*CENTRE, 1.0).project(lon, lat)
+        glow = np.clip((self.radius - np.hypot(x, y)) / 0.01, 0, 1)
+        name = next((slot for slot in self.others if root in seamless.PATCH_SURVEYS[slot]), "")
+        light = 30 + 220 * glow if "/DSS/" in root else 30 + self.others.get(name, 0.0) * glow
+        return np.dstack([light, light, light, np.full(light.shape, 255.0)])
+
+
+def test_a_burnt_background_is_replaced_around_a_picture(monkeypatch) -> None:
+    sky = StainedSky(monkeypatch, {"patch-north": 110.0})
+    patch = sky.workshop.patch(picture("a"), [])
+    assert patch is not None and patch.slot == "patch-north" and patch.picture is None
+    result = sky.workshop.blend("space", picture("a"), [patch])
+    assert result is not None and result[1] is None
+    _, before = seen_along(sky.workshop, [result[0]], reach=0.12)
+    axis, seen = seen_along(sky.workshop, [patch, result[0]], reach=0.12)
+    assert before.max() > 240
+    assert seen.max() < 185
+    # The background comes back unchanged beyond the stain.
+    assert np.allclose(seen[np.abs(axis) > 0.09], 30, atol=0.5)
+
+
+def test_a_patch_is_never_worse_than_the_background(monkeypatch) -> None:
+    # Blind to this object, then as burnt as DSS2.
+    for light in (0.0, 225.0):
+        sky = StainedSky(monkeypatch, {"patch-north": light})
+        assert sky.workshop.patch(picture("a"), []) is None
+    # Entirely under the picture: nothing to repair.
+    sky = StainedSky(monkeypatch, {"patch-north": 110.0}, radius=0.012)
+    assert sky.workshop.patch(picture("a"), []) is None
+
+
+def test_a_nebula_keeps_the_relief_of_pan_starrs(monkeypatch) -> None:
+    sky = StainedSky(monkeypatch, {"patch-north": 110.0})
+    monkeypatch.setattr(sky.workshop, "halo", lambda *_: "halo")
+    assert sky.workshop.patch(picture("a"), []) is None
+
+
+def test_one_patch_serves_all_the_pictures_of_a_cluster(monkeypatch) -> None:
+    sky = StainedSky(monkeypatch, {"patch-north": 110.0})
+    first = sky.workshop.patch(picture("a"), [])
+    assert first is not None
+    assert sky.workshop.patch(picture("a", half=0.04), [first]) is None
+
+
+def test_pierced_stars_and_loud_colours_are_repaired() -> None:
+    y, x = np.mgrid[:60, :60]
+    distance = np.hypot(x - 30, y - 30)
+    pixels = np.full((60, 60, 4), 255.0)
+    pixels[..., :3] = np.where(distance[..., None] < 7, 235.0, 35.0)
+    pixels[distance < 2, :3] = (0, 0, 90)
+    clean = seamless.clean_patch(pixels, 0.4)
+    assert clean[30, 30, :3].min() > 190
+    assert np.allclose(clean[5, 5, :3], 35)
+    # Too small a core: the compression has filled it a little.
+    pixels[..., :3] = 230.0
+    pixels[distance < 1.2, :3] = (200, 80, 200)
+    assert seamless.clean_patch(pixels, 0.4)[30, 30, :3].min() > 200
+    pixels[..., :3] = (60, 180, 60)
+    red, green, blue, _ = seamless.clean_patch(pixels, 0.4)[10, 10]
+    assert red + green + blue == pytest.approx(300) and 0 < green - red < 45
+
+
+def test_a_patch_is_not_laid_on_the_smooth_glow_of_a_nebula() -> None:
+    x = np.linspace(-1, 1, 200)
+    alpha = np.tile(np.clip(0.5 - 4 * x, 0, 1), (200, 1))
+    glow = np.full((200, 200, 3), 190.0)
+    stars = glow + np.random.default_rng(5).normal(0, 60, (200, 200, 1))
+    darker = np.full((200, 200, 3), 110.0)
+    assert not seamless.melts(glow, darker, alpha, 1.5)
+    assert seamless.melts(stars, darker, alpha, 1.5)
+    assert seamless.melts(glow, glow - 20, alpha, 1.5)
