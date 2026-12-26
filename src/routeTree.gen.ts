@@ -42,6 +42,7 @@ import { Route as ApiVisionAnalyzeRouteImport } from './routes/api/vision/analyz
 import { Route as ApiVisionCompareRouteImport } from './routes/api/vision/compare'
 import { Route as RessourcesMaterielIndexRouteImport } from './routes/ressources.materiel.index'
 import { Route as RessourcesMaterielSlugRouteImport } from './routes/ressources.materiel.$slug'
+import { Route as ApiMosaicDeepSplatRouteImport } from './routes/api/mosaic/deep/$'
 import { Route as ApiMosaicDss2SplatRouteImport } from './routes/api/mosaic/dss2/$'
 import { Route as ApiMosaicHipsSplatRouteImport } from './routes/api/mosaic/hips/$'
 
@@ -211,6 +212,11 @@ const RessourcesMaterielSlugRoute = RessourcesMaterielSlugRouteImport.update({
   path: '/materiel/$slug',
   getParentRoute: () => RessourcesRoute,
 } as any)
+const ApiMosaicDeepSplatRoute = ApiMosaicDeepSplatRouteImport.update({
+  id: '/api/mosaic/deep/$',
+  path: '/api/mosaic/deep/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMosaicDss2SplatRoute = ApiMosaicDss2SplatRouteImport.update({
   id: '/api/mosaic/dss2/$',
   path: '/api/mosaic/dss2/$',
@@ -256,6 +262,7 @@ export interface FileRoutesByFullPath {
   '/api/vision/compare': typeof ApiVisionCompareRoute
   '/ressources/materiel/$slug': typeof RessourcesMaterielSlugRoute
   '/ressources/materiel/': typeof RessourcesMaterielIndexRoute
+  '/api/mosaic/deep/$': typeof ApiMosaicDeepSplatRoute
   '/api/mosaic/dss2/$': typeof ApiMosaicDss2SplatRoute
   '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
 }
@@ -292,6 +299,7 @@ export interface FileRoutesByTo {
   '/api/vision/compare': typeof ApiVisionCompareRoute
   '/ressources/materiel/$slug': typeof RessourcesMaterielSlugRoute
   '/ressources/materiel': typeof RessourcesMaterielIndexRoute
+  '/api/mosaic/deep/$': typeof ApiMosaicDeepSplatRoute
   '/api/mosaic/dss2/$': typeof ApiMosaicDss2SplatRoute
   '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
 }
@@ -330,6 +338,7 @@ export interface FileRoutesById {
   '/api/vision/compare': typeof ApiVisionCompareRoute
   '/ressources/materiel/$slug': typeof RessourcesMaterielSlugRoute
   '/ressources/materiel/': typeof RessourcesMaterielIndexRoute
+  '/api/mosaic/deep/$': typeof ApiMosaicDeepSplatRoute
   '/api/mosaic/dss2/$': typeof ApiMosaicDss2SplatRoute
   '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
 }
@@ -369,6 +378,7 @@ export interface FileRouteTypes {
     | '/api/vision/compare'
     | '/ressources/materiel/$slug'
     | '/ressources/materiel/'
+    | '/api/mosaic/deep/$'
     | '/api/mosaic/dss2/$'
     | '/api/mosaic/hips/$'
   fileRoutesByTo: FileRoutesByTo
@@ -405,6 +415,7 @@ export interface FileRouteTypes {
     | '/api/vision/compare'
     | '/ressources/materiel/$slug'
     | '/ressources/materiel'
+    | '/api/mosaic/deep/$'
     | '/api/mosaic/dss2/$'
     | '/api/mosaic/hips/$'
   id:
@@ -442,6 +453,7 @@ export interface FileRouteTypes {
     | '/api/vision/compare'
     | '/ressources/materiel/$slug'
     | '/ressources/materiel/'
+    | '/api/mosaic/deep/$'
     | '/api/mosaic/dss2/$'
     | '/api/mosaic/hips/$'
   fileRoutesById: FileRoutesById
@@ -472,6 +484,7 @@ export interface RootRouteChildren {
   ApiMosaicStatsRoute: typeof ApiMosaicStatsRoute
   ApiVisionAnalyzeRoute: typeof ApiVisionAnalyzeRoute
   ApiVisionCompareRoute: typeof ApiVisionCompareRoute
+  ApiMosaicDeepSplatRoute: typeof ApiMosaicDeepSplatRoute
   ApiMosaicDss2SplatRoute: typeof ApiMosaicDss2SplatRoute
   ApiMosaicHipsSplatRoute: typeof ApiMosaicHipsSplatRoute
 }
@@ -709,6 +722,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RessourcesMaterielSlugRouteImport
       parentRoute: typeof RessourcesRoute
     }
+    '/api/mosaic/deep/$': {
+      id: '/api/mosaic/deep/$'
+      path: '/api/mosaic/deep/$'
+      fullPath: '/api/mosaic/deep/$'
+      preLoaderRoute: typeof ApiMosaicDeepSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mosaic/dss2/$': {
       id: '/api/mosaic/dss2/$'
       path: '/api/mosaic/dss2/$'
@@ -778,6 +798,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMosaicStatsRoute: ApiMosaicStatsRoute,
   ApiVisionAnalyzeRoute: ApiVisionAnalyzeRoute,
   ApiVisionCompareRoute: ApiVisionCompareRoute,
+  ApiMosaicDeepSplatRoute: ApiMosaicDeepSplatRoute,
   ApiMosaicDss2SplatRoute: ApiMosaicDss2SplatRoute,
   ApiMosaicHipsSplatRoute: ApiMosaicHipsSplatRoute,
 }

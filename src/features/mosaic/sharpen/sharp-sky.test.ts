@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSharpSky, parseTile, type SharpSky } from "./sharp-sky";
+import { parseTile } from "../lib/local-survey";
+import { createSharpSky, type SharpSky } from "./sharp-sky";
 import type { SharpenReply, SharpenRequest } from "./sharpen.worker";
 
 const DSS2 = "https://mirror.example/dss2";
@@ -35,7 +36,7 @@ describe("local sharpened survey", () => {
   let sky: SharpSky | null = null;
 
   const open = () => {
-    sky = createSharpSky(DSS2, () => new FakeWorker() as unknown as Worker);
+    sky = createSharpSky(DSS2, null, () => new FakeWorker() as unknown as Worker);
     return sky!;
   };
   const get = (path: string) => window.fetch(`${sky!.backgroundUrl}/${path}`);

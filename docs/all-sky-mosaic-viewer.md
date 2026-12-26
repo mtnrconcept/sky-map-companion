@@ -62,6 +62,25 @@ python scripts/deep-sky/deep_sky_catalog.py discover
 python scripts/deep-sky/deep_sky_catalog.py --cache-dir /tmp/deep verify --output src/features/mosaic/data/deep-sky.json
 ```
 
+### Aucun bord visible
+
+Les collections publiées juxtaposent leurs photos telles quelles : bords francs, couleurs différentes, simple moyenne là où elles se chevauchent. L'outil `scripts/deep-sky/seamless_catalog.py` mesure une fois pour toutes la correction à appliquer à chaque groupe de photos :
+
+1. il lit le contour exact de chaque photo dans l'index de la collection, et les coins sans données dans les aperçus de l'ESA ;
+2. il mesure le saut de couleur à chaque contour, puis l'annule par une correction qui s'étale sur toute la photo (raccord par gradients, comme pour un panorama) ;
+3. la même correction amène les couleurs du fond DSS2 au bord extérieur, où la photo devient peu à peu transparente. Sur un fond très clair, ce fondu est plus large, arrondi, et suit les formes de l'image ;
+4. là où DSS2 est grillé autour des photos, il autorise le relief de la nébuleuse vu par Pan-STARRS, dans les tons de DSS2 (« halo »).
+
+Le résultat tient dans `src/features/mosaic/data/blend/` : de petites grilles, sans aucune image copiée. Un visiteur ne télécharge que les fichiers de la région qu'il regarde. Pour les refaire, après `deep_sky_catalog.py` ou quand une collection change :
+
+```bash
+python scripts/deep-sky/seamless_catalog.py --cache-dir /tmp/deep --catalog src/features/mosaic/data/deep-sky.json --output src/features/mosaic/data/blend
+```
+
+Cette commande met aussi à jour les zones entièrement opaques de `deep-sky.json`, car une photo fondue ne cache plus le fond jusqu'à son bord.
+
+Dans le navigateur, le dossier `seamless/` applique ces corrections : `seamless-sky.ts` répond aux adresses `/api/mosaic/deep/…`, `blend.ts` corrige chaque tuile en arrière-plan. Il écarte les pixels mélangés des contours et étale ce qui reste d'écart entre les deux côtés. Les photos dont la position a été refusée ne sont plus affichées du tout. Un navigateur incapable de ces calculs montre les images telles que publiées.
+
 Un nouveau relevé s'ajoute dans `DEEP_SURVEYS` (outil), `HIPS_SURVEYS` et `DEEP_SLOTS` (viewer), après l'avoir regardé : les relevés GOODS, MATLAS, Fornax, HSC, CFHTLS, Rubin First Look et les premières images d'Euclid ont été écartés, pour leurs fausses couleurs ou parce qu'ils ne sont pas plus fins que le fond.
 
 ## Chargement et mémoire
