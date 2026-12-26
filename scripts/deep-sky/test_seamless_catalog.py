@@ -136,6 +136,36 @@ def test_black_corners_and_white_margins_are_not_part_of_a_picture() -> None:
     assert not empty[:90, :70].any()
 
 
+def test_a_black_corner_is_not_filled_like_a_narrow_gap() -> None:
+    published = np.zeros((120, 120), dtype=bool)
+    published[10:110, 10:110] = True
+    observed = published.copy()
+    observed[10:50, 70:110] = False
+    observed[60:63, 10:110] = False
+    blank = seamless.wide_blanks(published, observed, 100.0)
+    assert blank[10:50, 70:110].all()
+    assert not blank[60:63, 25:95].any()
+    assert not (blank & observed).any()
+    assert not (blank & ~published).any()
+
+
+@pytest.mark.parametrize("light", [200.0, 5.0])
+def test_a_black_corner_leaves_no_trace_on_a_bright_background(monkeypatch, light) -> None:
+    count = seamless.PICTURE_RASTER
+    pixels = np.full((count, count, 4), 0.0, dtype=np.float32)
+    pixels[30:270, 30:270] = [150, 140, 130, 255]
+    pixels[30:120, 180:270, :3] = 0
+    workshop = seamless.Workshop(lambda _: None, {})
+    monkeypatch.setattr(workshop, "picture_pixels", lambda *_: pixels)
+    monkeypatch.setattr(workshop, "halo", lambda *_: None)
+    monkeypatch.setattr(workshop, "background", lambda *_: np.full((count, count, 3), light))
+    entry, _ = workshop.blend("space", picture("notched", half=0.02, star=0.1), [])
+    lon, lat = entry.frame.sky(*entry.frame.grid(count))
+    opacity = seamless.alpha_at(entry.alpha, entry.frame, lon, lat)
+    assert opacity[200, 100] > 0.6
+    assert (opacity[30:120, 180:270].max() < 0.004) == (light > 100)
+
+
 def test_pictures_are_piled_from_the_least_to_the_most_detailed() -> None:
     wide = picture("wide", half=0.2, star=0.8)
     medium = picture("medium", east=0.1, half=0.06, star=0.15)

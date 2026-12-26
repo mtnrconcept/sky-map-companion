@@ -116,6 +116,35 @@ def test_crops_of_a_finer_picture_are_dropped() -> None:
     assert {item.id for item in kept} == {"heic0001a", "heic0001c"}
 
 
+def test_a_refused_picture_does_not_hide_the_one_below() -> None:
+    whole = photo(ID="heic0001a")
+    copy = photo(ID="heic0001b")
+    # The same field, three times coarser.
+    copy = replace(
+        copy,
+        size=tuple(side // 3 for side in copy.size),
+        pixel=tuple(place / 3 for place in copy.pixel),
+        matrix=tuple(tuple(3 * step for step in row) for row in copy.matrix),
+    )
+    placement = catalog.Placement(150.0, 2.0, 0.02, [0.5, 1, 0], [0.5, 0, 1], 30, 0.05, 0.1, "")
+
+    def placed(refused: set[str]) -> tuple[list[str], list[str]]:
+        asked: list[str] = []
+
+        def locate(photos):
+            for item in photos:
+                asked.append(item.id)
+                bad = item.id in refused
+                yield catalog.Placed(item, placement=None if bad else placement)
+
+        found = catalog.place_all([copy, whole], locate)
+        return asked, [item.photo.id for item in found if item.placement is not None]
+
+    assert placed(set()) == (["heic0001a"], ["heic0001a"])
+    assert placed({"heic0001a"}) == (["heic0001a", "heic0001b"], ["heic0001b"])
+    assert placed({"heic0001a", "heic0001b"})[1] == []
+
+
 def star_field(
     item: catalog.Photo, count: int, seed: int, *, shift=(0.0, 0.0), turn=0.0, bend=0.0
 ) -> tuple[np.ndarray, catalog.Reference, np.ndarray]:

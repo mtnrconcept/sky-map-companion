@@ -91,7 +91,9 @@ Les collections HiPS « outreach » de Hubble et Webb placent leurs photos à un
 
 Chaque photo existe en plusieurs tailles, chacune moitié de la suivante. Quand une taille est impaire, l'agence a coupé la photo (`cut`), l'a étirée (`stretched`) ou l'a complétée (`padded`). L'outil le reconnaît et le note dans `halving` : sans cela, les étoiles se décalent de près d'un pixel. Une photo dont les morceaux publiés ne suivent aucune de ces règles est refusée.
 
-Les photos regardées une par une puis écartées sont dans deux listes : `DAMAGED` (défauts du détecteur, bruit, dessin par-dessus) et `FOREIGN` (couleurs sans rapport avec le ciel autour, taches sombres sur une nébuleuse claire, grandes vues infrarouges).
+Quand une photo est refusée, celles qu'elle rendait inutiles (plus larges ou moins fines, au même endroit) sont essayées à leur tour, jusqu'à ce qu'il n'en reste plus (`place_all`).
+
+Les photos regardées une par une puis écartées sont dans trois listes : `DAMAGED` (défauts du détecteur, bruit, dessin par-dessus), `FOREIGN` (couleurs sans rapport avec le ciel autour ou une seule teinte, taches sombres sur une nébuleuse claire, grandes vues infrarouges) et `REPEATED` (photo republiée avec un crédit incomplet, ou morceau d'Andromède déjà montré par les mosaïques de Hubble).
 
 ```bash
 python scripts/deep-sky/picture_catalog.py --cache-dir /tmp/deep --output scripts/deep-sky/pictures.json
@@ -103,7 +105,7 @@ Il mesure une fois pour toutes la correction à appliquer à chaque photo et à 
 
 1. il empile les images de la moins fine à la plus fine, celles en noir et blanc tout en dessous ;
 2. il mesure l'écart de couleur avec ce qui se trouve dessous, puis l'annule au bord par une correction qui s'étale sur toute la photo (raccord par gradients, comme pour un panorama) ;
-3. il calcule l'opacité : la photo devient peu à peu transparente vers son bord. Sur un fond très clair, ce fondu est plus large, arrondi, et suit les formes de l'image ;
+3. il calcule l'opacité : la photo devient peu à peu transparente vers son bord. Sur un fond très clair, ce fondu est plus large, arrondi, et suit les formes de l'image. Les coins noirs où aucune caméra n'a regardé restent entièrement transparents (`wide_blanks`) ;
 4. là où DSS2 est grillé autour des nébuleuses du nord, il autorise le relief vu par Pan-STARRS, dans les tons de DSS2 (« halo ») ;
 5. là où une photo d'amas ou de galaxie serait entourée d'un anneau blanc, il pose sous elle une pièce d'un relevé moins saturé (« patch ») : Pan-STARRS au nord de −29,5°, SkyMapper DR4 plus au sud. La pièce ne couvre que la tache grillée qui touche la photo, et devient transparente là où ce relevé a lui-même un trou, un cœur d'étoile percé ou seulement du bruit. La photo est ensuite corrigée sur cette pièce.
 

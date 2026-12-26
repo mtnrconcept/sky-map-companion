@@ -16,7 +16,7 @@ copied: the result is a list of addresses and positions.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import csv
 from dataclasses import asdict, dataclass, replace
@@ -113,15 +113,19 @@ DAMAGED = {
     ("eso", "eso0419c"),
     ("eso", "eso0736b"),
     ("eso", "eso0805a"),
+    ("eso", "eso1114d"),
     ("eso", "eso9936a"),
     ("eso", "potw2504a"),
     ("noirlab", "noirlab2624a"),
 }
-#: Seen by eye: colours that match nothing around them, dark stains on a bright
-#: nebula or galaxy, and wide infrared views, in which the dark clouds and the
-#: bright nebulae of the background vanish.
+#: Seen by eye: colours that match nothing around them (or a single tint), dark
+#: stains on a bright nebula or galaxy, and wide infrared views, in which the
+#: dark clouds and the bright nebulae of the background vanish.
 FOREIGN = {
+    ("esahubble", "heic1502a"),
     ("esahubble", "opo0902b"),
+    ("esahubble", "opo0928e"),
+    ("esahubble", "opo9621a2"),
     ("esahubble", "potw1101a"),
     ("esahubble", "potw1115a"),
     ("esahubble", "potw1401a"),
@@ -129,18 +133,40 @@ FOREIGN = {
     ("esahubble", "potw2511a"),
     ("esawebb", "weic2306a"),
     ("esawebb", "weic2306e"),
+    ("esawebb", "weic2615a"),
+    ("esawebb", "weic2615b"),
+    ("eso", "eso0221c"),
     ("eso", "eso0949n"),
+    ("eso", "eso1004c"),
     ("eso", "eso1322a"),
+    ("eso", "eso1828a"),
     ("eso", "eso1920a"),
+    ("eso", "eso2301a"),
+    ("eso", "eso2307a"),
     ("eso", "eso2307b"),
     ("eso", "eso2307c"),
     ("eso", "eso2503a"),
     ("eso", "eso2516b"),
+    ("eso", "eso9920v"),
     ("eso", "eso9948b"),
+    ("eso", "potw2245a"),
+    ("eso", "potw2329a"),
+    ("noirlab", "Antennae-UV-Galex"),
+    ("noirlab", "gemini-20080825-m2-9-0001"),
     ("noirlab", "geminiann10008a"),
+    ("noirlab", "noao-02184"),
     ("noirlab", "noao-sh2-126"),
     ("noirlab", "noao-wr157"),
     ("noirlab", "noao1104a"),
+    ("noirlab", "noaoann12008a"),
+    ("noirlab", "noirlab2406g"),
+}
+#: Nothing new: a photo published again with an incomplete credit, or pieces of
+#: Andromeda that the two Hubble mosaics already show.
+REPEATED = {
+    ("esahubble", "ann0820"),
+    ("esahubble", "opo1203d"),
+    ("noirlab", "noao-m31lgs_ubvIha"),
 }
 OTHER_WAVELENGTHS = re.compile(
     r"chandra|xmm|alma|apex|vla\b|very large array|spitzer|wise|galex|rosat|herschel|planck|"
@@ -224,7 +250,7 @@ def read_photo(site: str, record: dict[str, Any]) -> Photo | None:
     """A picture of a catalogue, if it is a usable picture of the sky."""
     if LICENCE not in record.get("Rights", ""):
         return None
-    if (site, record["ID"]) in DAMAGED | FOREIGN or UNSUITABLE_TITLE.search(
+    if (site, record["ID"]) in DAMAGED | FOREIGN | REPEATED or UNSUITABLE_TITLE.search(
         f"{record.get('Title', '')} {record['ID']}"
     ):
         return None
@@ -1186,7 +1212,7 @@ def usual_star_size(photo: Photo) -> float:
 
 def write(results: Sequence[Placed], output: Path) -> None:
     pictures = []
-    for item in results:
+    for item in sorted(results, key=lambda item: (item.photo.site, item.photo.id)):
         if item.placement is None or item.pyramid is None:
             continue
         placement = asdict(item.placement)
@@ -1216,6 +1242,22 @@ def write(results: Sequence[Placed], output: Path) -> None:
     output.write_text(f"[\n{lines}\n]\n")
 
 
+def place_all(
+    photos: Sequence[Photo], locate_many: Callable[[Sequence[Photo]], Iterable[Placed]]
+) -> list[Placed]:
+    """Place the pictures, and those dropped for a finer one that is then refused."""
+    results: dict[tuple[str, str], Placed] = {}
+    while True:
+        tried = [item.photo for item in results.values() if item.placement is not None]
+        left = [photo for photo in photos if (photo.site, photo.id) not in results]
+        chosen = {(p.site, p.id) for p in without_duplicates([*tried, *left])} if left else set()
+        todo = [photo for photo in left if (photo.site, photo.id) in chosen]
+        if not todo:
+            return list(results.values())
+        for item in locate_many(todo):
+            results[item.photo.site, item.photo.id] = item
+
+
 def main(arguments: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     root = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1223,12 +1265,12 @@ def main(arguments: Sequence[str] | None = None) -> None:
     root.add_argument("--output", type=Path, required=True)
     root.add_argument("--workers", type=int, default=4)
     args = root.parse_args(arguments)
-    photos = without_duplicates(read_feeds(Downloader(args.cache_dir)))
+    photos = read_feeds(Downloader(args.cache_dir))
     logger.info(json.dumps({"pictures": len(photos)}))
     with ProcessPoolExecutor(
         args.workers, initializer=_start, initargs=(args.cache_dir,)
     ) as executor:
-        results = list(executor.map(_locate, photos, chunksize=2))
+        results = place_all(photos, lambda some: executor.map(_locate, some, chunksize=2))
     refusals: dict[str, int] = {}
     for item in results:
         if item.placement is None:
