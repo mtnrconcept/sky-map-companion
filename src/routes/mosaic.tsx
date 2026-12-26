@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PageHeader } from "@/components/AppNav";
+import { GlobalMosaicObservatory } from "@/features/mosaic/components/GlobalMosaicObservatory";
 import { MosaicObservatory } from "@/features/mosaic/components/MosaicObservatory";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -7,11 +9,11 @@ import { Card, CardContent } from "@/components/ui/card";
 export const Route = createFileRoute("/mosaic")({
   head: () => ({
     meta: [
-      { title: "Mosaïque collaborative de l’univers" },
+      { title: "Mosaïque tout-ciel de l’univers" },
       {
         name: "description",
         content:
-          "Explorez et complétez une mosaïque céleste HEALPix multi-résolution fondée sur des images astrométriquement validées.",
+          "Explorez toute la sphère céleste : zones rouges non couvertes, photos Sky Map sur les cellules déjà publiées et navigation continue par pan et zoom.",
       },
     ],
   }),
@@ -19,11 +21,13 @@ export const Route = createFileRoute("/mosaic")({
 });
 
 function MosaicPage() {
+  const [comparisonInitialized, setComparisonInitialized] = useState(false);
+
   return (
     <main className="min-h-[100dvh] bg-background pb-24">
       <PageHeader
         title="Mosaïque de l’univers"
-        subtitle="Une carte HEALPix révélée par les contributions astrophotographiques validées"
+        subtitle="Une carte tout-ciel continue : rouge là où Sky Map doit encore observer, photo là où une génération scientifique est publiée"
       />
       <div className="mx-auto max-w-7xl space-y-5 px-4 pt-6">
         <div className="grid gap-3 md:grid-cols-4">
@@ -41,12 +45,34 @@ function MosaicPage() {
             </Card>
           ))}
         </div>
-        <MosaicObservatory />
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4">
+
+        <GlobalMosaicObservatory />
+
+        <details
+          className="rounded-xl border border-border bg-card/40"
+          onToggle={(event) => {
+            if (event.currentTarget.open) setComparisonInitialized(true);
+          }}
+        >
+          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold">
+            Comparer avec les surveys scientifiques externes — Aladin Lite
+          </summary>
+          <div className="border-t border-border p-4">
+            <p className="mb-4 text-xs text-muted-foreground">
+              Ce panneau charge directement des surveys HiPS publics comme Pan-STARRS, Euclid,
+              2MASS, AllWISE ou GALEX. Il sert de référence de comparaison et ne remplace pas la
+              mosaïque Sky Map affichée au-dessus.
+            </p>
+            {comparisonInitialized && <MosaicObservatory />}
+          </div>
+        </details>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
           <div>
-            <p className="font-semibold">Une zone est encore vide ?</p>
+            <p className="font-semibold">Une zone est rouge ?</p>
             <p className="text-xs text-muted-foreground">
-              Déposez un RAW : seule la résolution WCS mesurée détermine la couche attribuée.
+              Déposez un RAW : après astrométrie et qualification scientifique, une contribution
+              retenue peut progressivement remplacer le rouge par une vraie tuile photographique.
             </p>
           </div>
           <Button asChild>

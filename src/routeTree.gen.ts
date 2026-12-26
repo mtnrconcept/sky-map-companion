@@ -33,13 +33,16 @@ import { Route as ApiAstrostackUploadRouteImport } from './routes/api/astrostack
 import { Route as ApiCosmosAnalyzeClusterRouteImport } from './routes/api/cosmos/analyze-cluster'
 import { Route as ApiCosmosFeedRouteImport } from './routes/api/cosmos/feed'
 import { Route as ApiCosmosReportRouteImport } from './routes/api/cosmos/report'
+import { Route as ApiMosaicCatalogRouteImport } from './routes/api/mosaic/catalog'
 import { Route as ApiMosaicCellsRouteImport } from './routes/api/mosaic/cells'
 import { Route as ApiMosaicJobsRouteImport } from './routes/api/mosaic/jobs'
+import { Route as ApiMosaicStarsRouteImport } from './routes/api/mosaic/stars'
 import { Route as ApiMosaicStatsRouteImport } from './routes/api/mosaic/stats'
 import { Route as ApiVisionAnalyzeRouteImport } from './routes/api/vision/analyze'
 import { Route as ApiVisionCompareRouteImport } from './routes/api/vision/compare'
 import { Route as RessourcesMaterielIndexRouteImport } from './routes/ressources.materiel.index'
 import { Route as RessourcesMaterielSlugRouteImport } from './routes/ressources.materiel.$slug'
+import { Route as ApiMosaicHipsSplatRouteImport } from './routes/api/mosaic/hips/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -162,6 +165,11 @@ const ApiCosmosReportRoute = ApiCosmosReportRouteImport.update({
   path: '/api/cosmos/report',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMosaicCatalogRoute = ApiMosaicCatalogRouteImport.update({
+  id: '/api/mosaic/catalog',
+  path: '/api/mosaic/catalog',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMosaicCellsRoute = ApiMosaicCellsRouteImport.update({
   id: '/api/mosaic/cells',
   path: '/api/mosaic/cells',
@@ -170,6 +178,11 @@ const ApiMosaicCellsRoute = ApiMosaicCellsRouteImport.update({
 const ApiMosaicJobsRoute = ApiMosaicJobsRouteImport.update({
   id: '/api/mosaic/jobs',
   path: '/api/mosaic/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMosaicStarsRoute = ApiMosaicStarsRouteImport.update({
+  id: '/api/mosaic/stars',
+  path: '/api/mosaic/stars',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiMosaicStatsRoute = ApiMosaicStatsRouteImport.update({
@@ -197,6 +210,11 @@ const RessourcesMaterielSlugRoute = RessourcesMaterielSlugRouteImport.update({
   path: '/materiel/$slug',
   getParentRoute: () => RessourcesRoute,
 } as any)
+const ApiMosaicHipsSplatRoute = ApiMosaicHipsSplatRouteImport.update({
+  id: '/api/mosaic/hips/$',
+  path: '/api/mosaic/hips/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -223,13 +241,16 @@ export interface FileRoutesByFullPath {
   '/api/cosmos/analyze-cluster': typeof ApiCosmosAnalyzeClusterRoute
   '/api/cosmos/feed': typeof ApiCosmosFeedRoute
   '/api/cosmos/report': typeof ApiCosmosReportRoute
+  '/api/mosaic/catalog': typeof ApiMosaicCatalogRoute
   '/api/mosaic/cells': typeof ApiMosaicCellsRoute
   '/api/mosaic/jobs': typeof ApiMosaicJobsRoute
+  '/api/mosaic/stars': typeof ApiMosaicStarsRoute
   '/api/mosaic/stats': typeof ApiMosaicStatsRoute
   '/api/vision/analyze': typeof ApiVisionAnalyzeRoute
   '/api/vision/compare': typeof ApiVisionCompareRoute
   '/ressources/materiel/$slug': typeof RessourcesMaterielSlugRoute
   '/ressources/materiel/': typeof RessourcesMaterielIndexRoute
+  '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -255,13 +276,16 @@ export interface FileRoutesByTo {
   '/api/cosmos/analyze-cluster': typeof ApiCosmosAnalyzeClusterRoute
   '/api/cosmos/feed': typeof ApiCosmosFeedRoute
   '/api/cosmos/report': typeof ApiCosmosReportRoute
+  '/api/mosaic/catalog': typeof ApiMosaicCatalogRoute
   '/api/mosaic/cells': typeof ApiMosaicCellsRoute
   '/api/mosaic/jobs': typeof ApiMosaicJobsRoute
+  '/api/mosaic/stars': typeof ApiMosaicStarsRoute
   '/api/mosaic/stats': typeof ApiMosaicStatsRoute
   '/api/vision/analyze': typeof ApiVisionAnalyzeRoute
   '/api/vision/compare': typeof ApiVisionCompareRoute
   '/ressources/materiel/$slug': typeof RessourcesMaterielSlugRoute
   '/ressources/materiel': typeof RessourcesMaterielIndexRoute
+  '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -289,13 +313,16 @@ export interface FileRoutesById {
   '/api/cosmos/analyze-cluster': typeof ApiCosmosAnalyzeClusterRoute
   '/api/cosmos/feed': typeof ApiCosmosFeedRoute
   '/api/cosmos/report': typeof ApiCosmosReportRoute
+  '/api/mosaic/catalog': typeof ApiMosaicCatalogRoute
   '/api/mosaic/cells': typeof ApiMosaicCellsRoute
   '/api/mosaic/jobs': typeof ApiMosaicJobsRoute
+  '/api/mosaic/stars': typeof ApiMosaicStarsRoute
   '/api/mosaic/stats': typeof ApiMosaicStatsRoute
   '/api/vision/analyze': typeof ApiVisionAnalyzeRoute
   '/api/vision/compare': typeof ApiVisionCompareRoute
   '/ressources/materiel/$slug': typeof RessourcesMaterielSlugRoute
   '/ressources/materiel/': typeof RessourcesMaterielIndexRoute
+  '/api/mosaic/hips/$': typeof ApiMosaicHipsSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -324,13 +351,16 @@ export interface FileRouteTypes {
     | '/api/cosmos/analyze-cluster'
     | '/api/cosmos/feed'
     | '/api/cosmos/report'
+    | '/api/mosaic/catalog'
     | '/api/mosaic/cells'
     | '/api/mosaic/jobs'
+    | '/api/mosaic/stars'
     | '/api/mosaic/stats'
     | '/api/vision/analyze'
     | '/api/vision/compare'
     | '/ressources/materiel/$slug'
     | '/ressources/materiel/'
+    | '/api/mosaic/hips/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -356,13 +386,16 @@ export interface FileRouteTypes {
     | '/api/cosmos/analyze-cluster'
     | '/api/cosmos/feed'
     | '/api/cosmos/report'
+    | '/api/mosaic/catalog'
     | '/api/mosaic/cells'
     | '/api/mosaic/jobs'
+    | '/api/mosaic/stars'
     | '/api/mosaic/stats'
     | '/api/vision/analyze'
     | '/api/vision/compare'
     | '/ressources/materiel/$slug'
     | '/ressources/materiel'
+    | '/api/mosaic/hips/$'
   id:
     | '__root__'
     | '/'
@@ -389,13 +422,16 @@ export interface FileRouteTypes {
     | '/api/cosmos/analyze-cluster'
     | '/api/cosmos/feed'
     | '/api/cosmos/report'
+    | '/api/mosaic/catalog'
     | '/api/mosaic/cells'
     | '/api/mosaic/jobs'
+    | '/api/mosaic/stars'
     | '/api/mosaic/stats'
     | '/api/vision/analyze'
     | '/api/vision/compare'
     | '/ressources/materiel/$slug'
     | '/ressources/materiel/'
+    | '/api/mosaic/hips/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -417,11 +453,14 @@ export interface RootRouteChildren {
   ApiCosmosAnalyzeClusterRoute: typeof ApiCosmosAnalyzeClusterRoute
   ApiCosmosFeedRoute: typeof ApiCosmosFeedRoute
   ApiCosmosReportRoute: typeof ApiCosmosReportRoute
+  ApiMosaicCatalogRoute: typeof ApiMosaicCatalogRoute
   ApiMosaicCellsRoute: typeof ApiMosaicCellsRoute
   ApiMosaicJobsRoute: typeof ApiMosaicJobsRoute
+  ApiMosaicStarsRoute: typeof ApiMosaicStarsRoute
   ApiMosaicStatsRoute: typeof ApiMosaicStatsRoute
   ApiVisionAnalyzeRoute: typeof ApiVisionAnalyzeRoute
   ApiVisionCompareRoute: typeof ApiVisionCompareRoute
+  ApiMosaicHipsSplatRoute: typeof ApiMosaicHipsSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -594,6 +633,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCosmosReportRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mosaic/catalog': {
+      id: '/api/mosaic/catalog'
+      path: '/api/mosaic/catalog'
+      fullPath: '/api/mosaic/catalog'
+      preLoaderRoute: typeof ApiMosaicCatalogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mosaic/cells': {
       id: '/api/mosaic/cells'
       path: '/api/mosaic/cells'
@@ -606,6 +652,13 @@ declare module '@tanstack/react-router' {
       path: '/api/mosaic/jobs'
       fullPath: '/api/mosaic/jobs'
       preLoaderRoute: typeof ApiMosaicJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mosaic/stars': {
+      id: '/api/mosaic/stars'
+      path: '/api/mosaic/stars'
+      fullPath: '/api/mosaic/stars'
+      preLoaderRoute: typeof ApiMosaicStarsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/mosaic/stats': {
@@ -642,6 +695,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/ressources/materiel/$slug'
       preLoaderRoute: typeof RessourcesMaterielSlugRouteImport
       parentRoute: typeof RessourcesRoute
+    }
+    '/api/mosaic/hips/$': {
+      id: '/api/mosaic/hips/$'
+      path: '/api/mosaic/hips/$'
+      fullPath: '/api/mosaic/hips/$'
+      preLoaderRoute: typeof ApiMosaicHipsSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -691,11 +751,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCosmosAnalyzeClusterRoute: ApiCosmosAnalyzeClusterRoute,
   ApiCosmosFeedRoute: ApiCosmosFeedRoute,
   ApiCosmosReportRoute: ApiCosmosReportRoute,
+  ApiMosaicCatalogRoute: ApiMosaicCatalogRoute,
   ApiMosaicCellsRoute: ApiMosaicCellsRoute,
   ApiMosaicJobsRoute: ApiMosaicJobsRoute,
+  ApiMosaicStarsRoute: ApiMosaicStarsRoute,
   ApiMosaicStatsRoute: ApiMosaicStatsRoute,
   ApiVisionAnalyzeRoute: ApiVisionAnalyzeRoute,
   ApiVisionCompareRoute: ApiVisionCompareRoute,
+  ApiMosaicHipsSplatRoute: ApiMosaicHipsSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
