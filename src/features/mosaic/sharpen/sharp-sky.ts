@@ -238,15 +238,17 @@ export function createSharpSky(
 
   const answerTile = async (url: string, order: number, index: number): Promise<Response> => {
     const finished = beginLocalTile(url);
+    let visible = false;
     try {
       const blob = await compute(order, index);
+      visible = true;
       return new Response(blob, { headers: { "Content-Type": blob.type } });
     } catch (error) {
       console.warn("[sharp-sky] tile unavailable", url, error);
       // Aladin keeps showing the DSS2 tile above.
       return new Response(null, { status: 404 });
     } finally {
-      finished();
+      finished(visible);
     }
   };
 

@@ -122,15 +122,31 @@ function fillDefects(relief: Float32Array, trust: Float32Array, size: number): F
   const known = relief.map((value, i) => value * trust[i]!);
   const filled = known.slice();
   const missing = trust.map((value) => 1 - value);
-  for (const reach of [2, 8, 32]) {
-    const light = gaussian(known, size, reach);
-    const weight = gaussian(trust, size, reach);
+  if (missing.every((value) => value === 0)) return filled;
+  const fill = (light: Float32Array, weight: Float32Array) => {
     for (let i = 0; i < filled.length; i += 1) {
       const share = missing[i]! * clamp01(4 * weight[i]!);
       if (share === 0) continue;
       filled[i] = filled[i]! + (share * light[i]!) / weight[i]!;
       missing[i] = missing[i]! - share;
     }
+  };
+  fill(gaussian(known, size, 2), gaussian(trust, size, 2));
+  // Further away, blocks are precise enough and sixteen times faster.
+  const coarse = size / BACKGROUND_BLOCK;
+  const blocks = [known, trust].map((plane) => blockMean(plane, size, BACKGROUND_BLOCK));
+  for (const reach of [8, 32]) {
+    const [light, weight] = blocks.map((plane) =>
+      enlarge(
+        gaussian(plane, coarse, reach / BACKGROUND_BLOCK),
+        coarse,
+        { row: 0, column: 0 },
+        BACKGROUND_BLOCK,
+        size,
+        false,
+      ),
+    );
+    fill(light!, weight!);
   }
   for (let i = 0; i < filled.length; i += 1) {
     filled[i] = filled[i]! + missing[i]! * DARKEST_RELIEF;

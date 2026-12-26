@@ -40,7 +40,7 @@ Rien n'apparaît d'un coup : l'opacité de chaque couche dépend du zoom (`opaci
 | images ultra-détaillées         | 0,6″ par pixel        | 0,2″ par pixel        |
 | publications Sky Map détaillées | 6″ par pixel          | 3″ par pixel          |
 
-Le chargement commence dès le début du fondu. Après un zoom brusque, une couche attend ses premières images puis monte en une demi-seconde. Elle s'efface de la même façon avant d'être retirée de la mémoire.
+Le chargement commence dès le début du fondu. Après un zoom brusque, une couche calculée dans le navigateur attend de couvrir tout l'écran, puis monte en une demi-seconde : une tuile manquante se verrait comme un carré (`lib/tile-activity.ts`). Elle s'efface de la même façon avant d'être retirée de la mémoire.
 
 ## Images ultra-détaillées
 

@@ -142,14 +142,16 @@ export function createSeamlessSky(
     const tile = parseTile(path);
     if (!tile || tile.order < FIRST_ORDER || tile.order > finest) return nothing();
     const finished = beginLocalTile(url);
+    let visible = false;
     try {
       const blob = await compute(tile.order, tile.index);
+      visible = blob !== null;
       return blob ? new Response(blob, { headers: { "Content-Type": blob.type } }) : nothing();
     } catch (error) {
       console.warn("[seamless-sky] tile unavailable", url, error);
       return nothing();
     } finally {
-      finished();
+      finished(visible);
     }
   });
 
