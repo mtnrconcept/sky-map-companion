@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FEDERATED_BASE_SURVEY_ID, hipsServiceUrlForSurvey } from "../domain/hips-surveys";
+import { hipsServiceUrlForSurvey } from "../domain/hips-surveys";
 import type { AladinInstance } from "./aladin-lite";
+
+const DSS2_ID = "CDS/P/DSS2/color";
 
 const sdkMock = vi.hoisted(() => ({
   aladin: vi.fn(),
@@ -36,7 +38,7 @@ describe("Aladin Lite bundled loader", () => {
 
     const element = {} as HTMLElement;
     const options = {
-      survey: FEDERATED_BASE_SURVEY_ID,
+      survey: DSS2_ID,
       fov: 360,
       projection: "AIT",
       cooFrame: "ICRS",
@@ -48,7 +50,7 @@ describe("Aladin Lite bundled loader", () => {
       showFullscreenControl: true,
     };
     const viewer = first.aladin(element, options);
-    const baseUrl = hipsServiceUrlForSurvey(FEDERATED_BASE_SURVEY_ID);
+    const baseUrl = hipsServiceUrlForSurvey(DSS2_ID);
     expect(sdkMock.aladin).toHaveBeenCalledWith(
       element,
       expect.objectContaining({
@@ -68,5 +70,36 @@ describe("Aladin Lite bundled loader", () => {
     viewer.setOverlayImageLayer("P/DSS2/color", "reference");
     expect(overlayLayer).toHaveBeenCalledWith(baseUrl, "reference");
     expect(() => viewer.off("zoomChanged")).not.toThrow();
+  });
+
+  it("swaps layers without reloading them and releases the viewer", async () => {
+    const swapLayers = vi.fn();
+    const loseContext = vi.fn();
+    const view = {
+      swapLayers,
+      redrawClbk: vi.fn(),
+      imageCanvas: { getContext: () => ({ getExtension: () => ({ loseContext }) }) },
+    };
+    sdkMock.aladin.mockReturnValue({
+      setBaseImageLayer: vi.fn(),
+      setOverlayImageLayer: vi.fn(),
+      view,
+    });
+    vi.stubGlobal("document", {});
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
+    const { loadAladinLite, releaseAladin } = await import("./aladin-lite");
+    const api = await loadAladinLite();
+    const element = { replaceChildren: vi.fn() } as unknown as HTMLElement;
+    const viewer = api.aladin(element, { survey: DSS2_ID } as never);
+
+    viewer.swapImageLayers("a", "b");
+    expect(swapLayers).toHaveBeenCalledWith("a", "b");
+
+    const renderLoop = view.redrawClbk;
+    releaseAladin(viewer, element);
+    view.redrawClbk();
+    expect(renderLoop).not.toHaveBeenCalled();
+    expect(element.replaceChildren).toHaveBeenCalled();
+    expect(loseContext).toHaveBeenCalledOnce();
   });
 });

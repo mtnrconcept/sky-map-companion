@@ -1,9 +1,12 @@
+import type { LayerSlot } from "./layer-plan";
+
 export type HipsCoverage = "all-sky" | "wide" | "targeted";
 export type HipsReferenceRole = "base" | "wide" | "deep" | "spectral";
 
 // Official NASA/IPAC mirror for the CDS DSS2 colour all-sky HiPS.
 // This independent host avoids the CDS MOC registry timeouts on startup.
-export const DSS2_PUBLIC_HIPS_URL = "https://irsa.ipac.caltech.edu/data/hips/CDS/DSS2/color";
+export const DSS2_PUBLIC_HIPS_URL =
+  "https://stpubdata.s3.us-east-1.amazonaws.com/mast/skybackgrounds/DSSColor";
 
 export function canonicalHipsSurveyId(value: string): string {
   // Aladin Lite's own default is P/DSS2/color (without the CDS prefix).
@@ -20,9 +23,11 @@ export interface HipsSurvey {
   maxOrder: number;
   coverage: HipsCoverage;
   referenceRole: HipsReferenceRole;
-  /** Higher values win only after the survey MOC covers the complete viewport. */
-  federatedReferencePriority?: number;
+  /** Place of this survey in the federated map; absent for comparison-only surveys. */
+  layerSlot?: LayerSlot;
   description: string;
+  /** Credit line required by the rights holders, shown with the image. */
+  credit?: { text: string; url: string };
 }
 
 export const HIPS_SURVEYS: readonly HipsSurvey[] = [
@@ -35,9 +40,8 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 11,
     coverage: "wide",
     referenceRole: "wide",
-    federatedReferencePriority: 30,
     description:
-      "Fond optique profond à large couverture, sélectionné seulement si son MOC couvre tout le champ.",
+      "Étoiles fines au nord de −30°. Leur netteté est reportée sur le fond DSS2, pas leurs couleurs.",
   },
   {
     id: "CDS/P/DESI-Legacy-Surveys/DR10/color",
@@ -49,9 +53,7 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 11,
     coverage: "wide",
     referenceRole: "wide",
-    federatedReferencePriority: 20,
-    description:
-      "Référence optique large utilisée lorsqu'elle couvre intégralement le viewport courant.",
+    description: "Relevé optique profond hors de la Voie lactée, réservé à la comparaison.",
   },
   {
     id: "CDS/P/Euclid/Q1/color",
@@ -62,9 +64,100 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 13,
     coverage: "targeted",
     referenceRole: "deep",
-    federatedReferencePriority: 40,
+    description: "Première version des couleurs Euclid Q1, réservée à la comparaison.",
+  },
+  {
+    id: "CDS/P/Euclid/Q1/color-azulero",
+    serviceUrl: "https://alasky.cds.unistra.fr/Euclid/Q1/CDS_P_Euclid_Q1_color-azulero",
+    label: "Euclid Q1",
+    provider: "CDS / Euclid",
+    waveband: "VIS + NISP",
+    maxOrder: 13,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "euclid-q1",
+    description: "Champs profonds d'Euclid, étoiles et galaxies à 0,1″.",
+    credit: {
+      text: "ESA/Euclid/Euclid Consortium/NASA (CC BY-NC 3.0 IGO)",
+      url: "https://www.cosmos.esa.int/web/euclid/q1-data-credits",
+    },
+  },
+  {
+    id: "ESAC/P/EUC/COLOUR_HANNA",
+    serviceUrl: "https://esdchips.esac.esa.int/Euclid/DR1/COLOUR_WIDE",
+    label: "Euclid DR1",
+    provider: "ESA / Euclid",
+    waveband: "VIS + NISP",
+    maxOrder: 12,
+    coverage: "wide",
+    referenceRole: "deep",
+    layerSlot: "euclid-dr1",
+    description: "Grand relevé spatial d'Euclid, environ 5 % du ciel.",
+    credit: {
+      text: "ESA/Euclid/Euclid Consortium/NASA, image H. Golawska",
+      url: "https://www.cosmos.esa.int/web/euclid",
+    },
+  },
+  {
+    id: "CDS/P/Euclid/ERO/color",
+    serviceUrl: "https://alasky.cds.unistra.fr/Euclid/ERO/CDS_P_Euclid_ERO_color",
+    label: "Euclid, premières images",
+    provider: "CDS / Euclid",
+    waveband: "VIS + NISP",
+    maxOrder: 12,
+    coverage: "targeted",
+    referenceRole: "deep",
     description:
-      "Couverture Euclid Q1 profonde, activée uniquement à l'intérieur de son empreinte réelle.",
+      "Champs du lancement d'Euclid, en fausses couleurs infrarouges : réservés à la comparaison.",
+    credit: {
+      text: "ESA/Euclid/Euclid Consortium/NASA",
+      url: "https://www.cosmos.esa.int/web/euclid/ero-credits",
+    },
+  },
+  {
+    id: "CDS/P/HST/EPO",
+    serviceUrl: "https://alasky.cds.unistra.fr/HST-outreach/CDS_P_HST_EPO",
+    label: "Hubble, images publiques",
+    provider: "CDS / ESA Hubble",
+    waveband: "Optique + proche infrarouge",
+    maxOrder: 14,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "hubble",
+    description: "Images Hubble en couleur ; seules celles bien placées sont affichées.",
+    credit: { text: "NASA, ESA et STScI (ESA/Hubble)", url: "https://esahubble.org/copyright/" },
+  },
+  {
+    id: "CDS/P/COSMOS-Web/DR1/NIRCam/color",
+    serviceUrl: "https://alasky.cds.unistra.fr/COSMOS-Web/CDS_P_COSMOS-Web_DR1_NIRCam_color",
+    label: "Webb, champ COSMOS-Web",
+    provider: "CDS / COSMOS-Web",
+    waveband: "Proche infrarouge",
+    maxOrder: 14,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "cosmos-web",
+    description: "Plus grand champ profond du télescope James-Webb.",
+    credit: {
+      text: "COSMOS-Web, Casey et al. 2023 (NASA, ESA, CSA)",
+      url: "https://ui.adsabs.harvard.edu/abs/2023ApJ...954...31C/abstract",
+    },
+  },
+  {
+    id: "CDS/P/JWST/EPO",
+    serviceUrl: "https://alasky.cds.unistra.fr/JWST-outreach/CDS_P_JWST_EPO",
+    label: "Webb, images publiques",
+    provider: "CDS / ESA Webb",
+    waveband: "Infrarouge",
+    maxOrder: 14,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "webb",
+    description: "Images James-Webb en couleur ; seules celles bien placées sont affichées.",
+    credit: {
+      text: "NASA, ESA, CSA et STScI (ESA/Webb)",
+      url: "https://esawebb.org/copyright/",
+    },
   },
   {
     id: "CDS/P/HST/color",
@@ -75,9 +168,7 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 13,
     coverage: "targeted",
     referenceRole: "deep",
-    federatedReferencePriority: 50,
-    description:
-      "Couverture Hubble haute résolution, sélectionnée uniquement lorsque le champ est entièrement couvert.",
+    description: "Assemblage de poses Hubble individuelles, réservé à la comparaison.",
   },
   {
     id: "CDS/P/HST/PHAT/color",
@@ -88,9 +179,13 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 14,
     coverage: "targeted",
     referenceRole: "deep",
-    federatedReferencePriority: 60,
+    layerSlot: "phat",
     description:
-      "Référence PHAT ultra-détaillée de M31, choisie uniquement à l'intérieur de sa couverture MOC.",
+      "Relevé PHAT ultra-détaillé de M31, superposé à l'intérieur de son empreinte réelle.",
+    credit: {
+      text: "Équipe PHAT (NASA, ESA, STScI)",
+      url: "https://archive.stsci.edu/hlsp/phat",
+    },
   },
   {
     id: "CDS/P/DSS2/color",
@@ -101,9 +196,8 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 9,
     coverage: "all-sky",
     referenceRole: "base",
-    federatedReferencePriority: 10,
-    description:
-      "Fond optique tout-ciel utilisé lorsque aucun relevé plus profond ne couvre tout le champ.",
+    layerSlot: "dss2",
+    description: "Fond optique de tout le ciel, à tous les zooms.",
   },
   {
     id: "CDS/P/2MASS/color",
@@ -143,27 +237,7 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
 ] as const;
 
 const DEFAULT_HIPS_SURVEY = HIPS_SURVEYS[0]!;
-const FEDERATED_REFERENCE_STACK = HIPS_SURVEYS.filter(
-  (survey) => survey.federatedReferencePriority !== undefined,
-)
-  .slice()
-  .sort(
-    (left, right) =>
-      (left.federatedReferencePriority ?? Number.MAX_SAFE_INTEGER) -
-      (right.federatedReferencePriority ?? Number.MAX_SAFE_INTEGER),
-  );
-
-const FEDERATED_BASE_SURVEY = FEDERATED_REFERENCE_STACK.find(
-  (survey) => survey.referenceRole === "base" && survey.coverage === "all-sky",
-);
-
-if (!FEDERATED_BASE_SURVEY) {
-  throw new Error("The federated HiPS stack requires an all-sky base survey");
-}
-
 export const DEFAULT_HIPS_SURVEY_ID = DEFAULT_HIPS_SURVEY.id;
-export const FEDERATED_BASE_SURVEY_ID = FEDERATED_BASE_SURVEY.id;
-export const FEDERATED_BASE_SURVEY_URL = FEDERATED_BASE_SURVEY.serviceUrl;
 
 export function getHipsSurvey(id: string): HipsSurvey {
   const canonical = canonicalHipsSurveyId(id);
@@ -173,12 +247,8 @@ export function getHipsSurvey(id: string): HipsSurvey {
   );
 }
 
-export function getFederatedReferenceStack(): readonly HipsSurvey[] {
-  return FEDERATED_REFERENCE_STACK;
-}
-
-export function getFederatedReferenceCandidates(): readonly HipsSurvey[] {
-  return FEDERATED_REFERENCE_STACK.filter((survey) => survey.id !== FEDERATED_BASE_SURVEY_ID);
+export function surveyForLayer(slot: LayerSlot): HipsSurvey | undefined {
+  return HIPS_SURVEYS.find((survey) => survey.layerSlot === slot);
 }
 
 export function hipsServiceUrlForSurvey(surveyIdOrUrl: string): string {

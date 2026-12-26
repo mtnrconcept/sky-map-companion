@@ -1,72 +1,83 @@
-import { describe, expect, it, vi } from "vitest";
-import { HIPS_SURVEYS } from "../domain/hips-surveys";
-import type { AladinApi, AladinMoc } from "./aladin-lite";
-import { loadSurveyMoc, mocSourcesForSurvey } from "./hips-moc";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { encodeMocFits } from "../domain/moc";
+import { hipsMirrors, loadHipsCoverage, loadPublishedCoverage } from "./hips-moc";
 
-describe("optional deep HiPS MOC resolution", () => {
-  it("queries only survey-local MOCs and avoids unreachable MocServer registry", () => {
-    const surveyId = "CDS/P/DESI-Legacy-Surveys/DR10/color";
-    const sources = mocSourcesForSurvey(surveyId);
-    expect(sources).toHaveLength(2);
-    expect(sources[0]).toContain("alasky.cds.unistra.fr/");
-    expect(sources[0]).toMatch(/\/Moc\.fits$/);
-    expect(sources[1]).toContain("alaskybis.cds.unistra.fr/");
-    expect(sources.every((url) => !url.includes("MocServer"))).toBe(true);
+const cell = { order: 5, index: 1_234 };
+const REVISION = "0123456789abcdef";
+
+function mocResponse(headers: Record<string, string> = {}): Response {
+  return new Response(encodeMocFits([cell]), { status: 200, headers });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("survey coverage", () => {
+  it("knows an independent mirror for CDS surveys only", () => {
+    expect(hipsMirrors("https://alasky.cds.unistra.fr/PHAT/color/")).toEqual([
+      "https://alasky.cds.unistra.fr/PHAT/color",
+      "https://alaskybis.cds.unistra.fr/PHAT/color",
+    ]);
+    expect(hipsMirrors("https://sky.example/hips")).toEqual(["https://sky.example/hips"]);
   });
 
-  it("never accepts an arbitrary user-controlled URL as a coverage survey", () => {
-    expect(() => mocSourcesForSurvey("https://untrusted.example/Moc.fits")).toThrow();
-    for (const survey of HIPS_SURVEYS.filter((entry) => entry.federatedReferencePriority)) {
-      expect(mocSourcesForSurvey(survey.id).length).toBeGreaterThan(0);
-    }
+  it("uses the mirror when the main server fails, then remembers the result", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes("alaskybis") ? mocResponse() : new Response("offline", { status: 502 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const url = "https://alasky.cds.unistra.fr/test-mirror";
+    expect((await loadHipsCoverage(url)).coverageOf(cell)).toBe("full");
+    await loadHipsCoverage(url);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("backs off after both remote MOCs fail, except on explicit retry", async () => {
-    const coverage: AladinMoc = { contains: () => false };
-    const MOCFromURL = vi.fn(
-      (
-        _url: string,
-        _options: Record<string, unknown>,
-        _success?: () => void,
-        failure?: (error: unknown) => void,
-      ) => {
-        queueMicrotask(() => failure?.(new Error("remote timeout")));
-        return coverage;
-      },
+  it("waits before asking a failing server again, except on explicit retry", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new Error("remote timeout");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const url = "https://alasky.cds.unistra.fr/test-backoff";
+    await expect(loadHipsCoverage(url)).rejects.toThrow("remote timeout");
+    await expect(loadHipsCoverage(url)).rejects.toThrow("différé");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(loadHipsCoverage(url, { forceRetry: true })).rejects.toThrow("remote timeout");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("Sky Map coverage", () => {
+  it("returns the published cells and their revision", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => mocResponse({ "X-Sky-Map-Revision": REVISION })),
     );
-    const api = { MOCFromURL } as unknown as AladinApi;
-    const survey = "CDS/P/HST/color";
-
-    await expect(loadSurveyMoc(api, survey)).rejects.toThrow("remote timeout");
-    expect(MOCFromURL).toHaveBeenCalledTimes(2);
-
-    await expect(loadSurveyMoc(api, survey)).rejects.toThrow("différé");
-    expect(MOCFromURL).toHaveBeenCalledTimes(2);
-
-    await expect(loadSurveyMoc(api, survey, { forceRetry: true })).rejects.toThrow(
-      "remote timeout",
-    );
-    expect(MOCFromURL).toHaveBeenCalledTimes(4);
+    const published = await loadPublishedCoverage("https://sky.example/hips", 1_000);
+    expect(published?.revision).toBe(REVISION);
+    expect(published?.moc.coverageOf(cell)).toBe("full");
   });
 
-  it("retries the registered mirror when the first HiPS origin fails", async () => {
-    const coverage: AladinMoc = { contains: () => true };
-    const MOCFromURL = vi.fn(
-      (
-        url: string,
-        _options: Record<string, unknown>,
-        success?: () => void,
-        failure?: (error: unknown) => void,
-      ) => {
-        if (url.includes("alaskybis")) queueMicrotask(() => success?.());
-        else queueMicrotask(() => failure?.(new Error("CDS origin offline")));
-        return coverage;
-      },
+  it("opens the map without coverage when the server fails or stalls", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("down", { status: 503 })),
     );
-    const api = { MOCFromURL } as unknown as AladinApi;
-    const moc = await loadSurveyMoc(api, "CDS/P/Euclid/Q1/color");
-    expect(moc.moc).toBe(coverage);
-    expect(moc.hipsUrl).toContain("alaskybis.cds.unistra.fr/Euclid");
-    expect(MOCFromURL).toHaveBeenCalledTimes(2);
+    expect(await loadPublishedCoverage("https://sky.example/hips", 1_000)).toBeNull();
+
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, { signal }: RequestInit) =>
+          new Promise((_resolve, reject) =>
+            signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+          ),
+      ),
+    );
+    const pending = loadPublishedCoverage("https://sky.example/hips", 1_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await pending).toBeNull();
   });
 });

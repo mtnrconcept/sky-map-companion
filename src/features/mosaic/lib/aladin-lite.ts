@@ -15,6 +15,7 @@ export interface AladinImageSurvey {
   /** Aladin 3.8.2 resolves metadata separately from attaching the layer. */
   query?: Promise<AladinImageSurvey>;
   added?: boolean;
+  url?: string;
 }
 
 export interface AladinStarSource {
@@ -70,14 +71,22 @@ export interface AladinImageOptions {
   errorCallback?: (reason: unknown) => void;
 }
 
+/** Coverage drawn on the map. Decisions use SkyMoc, which works without a view. */
 export interface AladinMoc {
-  contains(ra: number, dec: number): boolean;
+  name?: string;
+}
+
+/** Internals of the pinned SDK, only reached through the helpers of this file. */
+interface AladinView {
+  redrawClbk?: (now: number) => void;
+  imageCanvas?: HTMLCanvasElement;
+  swapLayers?(first: string, second: string): void;
 }
 
 export interface AladinInstance {
   addCatalog(catalog: AladinCatalogLayer): void;
   addOverlay(overlay: AladinGraphicOverlay): void;
-  removeOverlay(overlay: AladinCatalogLayer | AladinGraphicOverlay | string): void;
+  removeOverlay(overlay: AladinCatalogLayer | AladinGraphicOverlay | AladinMoc | string): void;
   removeImageLayer(layerName: string): void;
   setCooGrid(options: {
     enabled?: boolean;
@@ -94,6 +103,11 @@ export interface AladinInstance {
   gotoRaDec(ra: number, dec: number): void;
   getOverlayImageLayer(layerName: string): AladinImageSurvey | undefined;
   getStackLayers(): string[];
+  /** Exchanges two image layers without reloading them (added by this module). */
+  swapImageLayers(first: string, second: string): void;
+  getSize(): [number, number];
+  pix2world(x: number, y: number, frame?: string): readonly [number, number] | undefined;
+  addMOC(moc: AladinMoc): void;
   off(event: string): void;
   on(event: "positionChanged", callback: (position: AladinPosition) => void): void;
   on(event: "zoomChanged", callback: (fov: number) => void): void;
@@ -117,12 +131,7 @@ export interface AladinApi {
   }): AladinGraphicOverlay;
   polyline(points: number[][], options?: { color?: string; lineWidth?: number }): object;
   source(ra: number, dec: number, data: Record<string, unknown>): AladinStarSource;
-  MOCFromURL(
-    url: string,
-    options: Record<string, unknown>,
-    successCallback?: () => void,
-    errorCallback?: (reason: unknown) => void,
-  ): AladinMoc;
+  MOCFromJSON(cells: Record<string, number[]>, options: Record<string, unknown>): AladinMoc;
   aladin(
     element: HTMLElement,
     options: {
@@ -186,6 +195,10 @@ function patchAladinApi(api: AladinApi): AladinApi {
         typeof survey === "string" ? hipsServiceUrlForSurvey(survey) : survey,
         layerName,
       );
+    instance.swapImageLayers = (first, second) => {
+      const { view } = instance as unknown as { view?: AladinView };
+      view?.swapLayers?.(first, second);
+    };
     if (typeof instance.off !== "function") {
       // 3.8.2 stores one callback per event but has no off method. Replacing
       // that slot releases closures retained after the React viewer unmounts.
@@ -200,6 +213,22 @@ function patchAladinApi(api: AladinApi): AladinApi {
   };
   patchedApi = api;
   return api;
+}
+
+/**
+ * Aladin 3.8.2 has no destructor: its render loop and WebGL context outlive
+ * the page. Browsers cap live contexts (16 in Chrome) and then kill the oldest
+ * one, so every visit to the map would otherwise bring the next crash closer.
+ */
+export function releaseAladin(instance: AladinInstance, element: HTMLElement): void {
+  const { view } = instance as unknown as { view?: AladinView };
+  if (view) view.redrawClbk = () => undefined;
+  const canvas = view?.imageCanvas;
+  element.replaceChildren();
+  // One frame later, so that an already scheduled redraw still finds its context.
+  requestAnimationFrame(() => {
+    canvas?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+  });
 }
 
 export function loadAladinLite(): Promise<AladinApi> {

@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildGlobalMosaicProperties,
-  GLOBAL_MOSAIC_ALLSKY_PATH,
   GLOBAL_MOSAIC_MAX_ORDER,
   GLOBAL_MOSAIC_MIN_PHOTO_ORDER,
-  GLOBAL_MOSAIC_RED_TILE_BYTES,
   healpixDirectory,
-  isGlobalMosaicAllskyPath,
   parseGlobalMosaicTilePath,
+  splitGlobalMosaicPath,
+  versionedGlobalMosaicUrl,
 } from "./global-hips";
 
 describe("global Sky Map HiPS", () => {
@@ -19,21 +18,29 @@ describe("global Sky Map HiPS", () => {
     });
   });
 
-  it("accepts low-order photographic cells and recognizes Allsky", () => {
+  it("accepts low-order photographic cells", () => {
     expect(GLOBAL_MOSAIC_MIN_PHOTO_ORDER).toBe(0);
     expect(parseGlobalMosaicTilePath("Norder0/Dir0/Npix0.webp")).toEqual({
       order: 0,
       directory: 0,
       index: 0,
     });
-    expect(isGlobalMosaicAllskyPath(GLOBAL_MOSAIC_ALLSKY_PATH)).toBe(true);
-    expect(isGlobalMosaicAllskyPath(`/${GLOBAL_MOSAIC_ALLSKY_PATH}/`)).toBe(true);
   });
 
-  it("ships a server-safe WebP red fallback without runtime Base64 decoding", () => {
-    expect(GLOBAL_MOSAIC_RED_TILE_BYTES.length).toBeGreaterThan(20);
-    expect(new TextDecoder().decode(GLOBAL_MOSAIC_RED_TILE_BYTES.slice(0, 4))).toBe("RIFF");
-    expect(new TextDecoder().decode(GLOBAL_MOSAIC_RED_TILE_BYTES.slice(8, 12))).toBe("WEBP");
+  it("never treats the opaque red preview as a tile", () => {
+    expect(parseGlobalMosaicTilePath("Norder3/Allsky.webp")).toBeNull();
+  });
+
+  it("separates the publication revision from the resource", () => {
+    const revision = "0123456789abcdef";
+    const url = versionedGlobalMosaicUrl("https://sky.example/api/mosaic/hips", revision);
+    expect(url).toBe("https://sky.example/api/mosaic/hips/r-0123456789abcdef");
+    expect(splitGlobalMosaicPath(`r-${revision}/Norder0/Dir0/Npix0.webp`)).toEqual({
+      revision,
+      path: "Norder0/Dir0/Npix0.webp",
+    });
+    expect(splitGlobalMosaicPath("/properties/")).toEqual({ revision: null, path: "properties" });
+    expect(splitGlobalMosaicPath("r-../properties").revision).toBeNull();
   });
 
   it("rejects inconsistent directories and out-of-range cells", () => {

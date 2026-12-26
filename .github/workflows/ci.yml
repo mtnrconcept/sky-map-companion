@@ -167,6 +167,9 @@ jobs:
       - name: Run science tests
         run: python -m pytest workers/science/tests
 
+      - name: Run deep-sky search tests
+        run: python -m pytest scripts/deep-sky
+
       - name: Build worker image
         run: docker build --tag sky-science-worker:ci workers/science
 
