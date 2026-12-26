@@ -60,6 +60,11 @@ describe("HiPS survey registry", () => {
     expect(getHipsSurvey("CDS/P/HST/color").layerSlot).toBeUndefined();
   });
 
+  it("reads the surveys laid under the pictures in the format they are published in", () => {
+    expect(surveyForLayer("patch-north")?.extension).toBe("jpg");
+    expect(surveyForLayer("patch-south")?.extension).toBeUndefined();
+  });
+
   it("credits every deep survey, as its licence requires", () => {
     for (const slot of DEEP_SLOTS.filter((name) => !isPictureSlot(name))) {
       const survey = surveyForLayer(slot);

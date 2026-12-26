@@ -111,12 +111,27 @@ describe("deep images without edges", () => {
       {
         slot: "phat",
         depth: 0,
+        patch: false,
         sources: [
           "https://alasky.cds.unistra.fr/PHAT/color/Norder9/Dir160000/Npix167932.png",
           "https://alaskybis.cds.unistra.fr/PHAT/color/Norder9/Dir160000/Npix167932.png",
         ],
       },
     ]);
+  });
+
+  it("reads the survey that replaces a burnt background in its own format", async () => {
+    sky?.dispose();
+    const url = "https://alasky.cds.unistra.fr/Pan-STARRS/DR1/color-i-r-g";
+    const source = { url, label: "PS1", maxOrder: 11, extension: "jpg", credit: "PS1" } as const;
+    sky = createSeamlessSky(
+      new Map([...SOURCES, ["patch-north", source]]),
+      () => new FakeWorker() as unknown as Worker,
+    );
+    await get(TILE);
+    const patch = sent()[0]!.surveys.find(({ slot }) => slot === "patch-north");
+    expect(patch).toMatchObject({ depth: 0, patch: true });
+    expect(patch!.sources[0]).toBe(`${url}/${TILE.replace("webp", "jpg")}`);
   });
 
   it("enlarges a survey under a finer picture instead of leaving a hole", async () => {

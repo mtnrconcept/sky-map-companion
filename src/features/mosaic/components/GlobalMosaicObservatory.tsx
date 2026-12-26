@@ -12,6 +12,7 @@ import {
   versionedGlobalMosaicUrl,
 } from "../domain/global-hips";
 import { HIPS_SURVEYS, surveyForLayer } from "../domain/hips-surveys";
+import { creditsOf, mayShow } from "../domain/image-rights";
 import {
   hipsPixelScaleArcsec,
   IVOA_HIPS_DEEP_POINTER_PATH,
@@ -24,6 +25,7 @@ import {
 import {
   DEEP_FADE,
   DEEP_SLOTS,
+  isPatchSlot,
   isPictureSlot,
   LAYER_ORDER,
   type DeepSlot,
@@ -98,6 +100,7 @@ const PICTURE_LAYERS: Record<PictureSlot, { label: string; provider: string; max
 function deepSources(): Map<DeepSlot, DeepSource> {
   const sources = new Map<DeepSlot, DeepSource>();
   for (const slot of DEEP_SLOTS) {
+    if (!mayShow(slot)) continue;
     if (isPictureSlot(slot)) {
       const { label, maxOrder, provider } = PICTURE_LAYERS[slot];
       sources.set(slot, { url: null, label, maxOrder, credit: `${provider} (CC BY 4.0)` });
@@ -105,8 +108,8 @@ function deepSources(): Map<DeepSlot, DeepSource> {
     }
     const survey = surveyForLayer(slot);
     if (!survey) continue;
-    const { serviceUrl: url, label, maxOrder, provider, credit } = survey;
-    sources.set(slot, { url, label, maxOrder, credit: credit?.text ?? provider });
+    const { serviceUrl: url, label, maxOrder, extension = "png", provider, credit } = survey;
+    sources.set(slot, { url, label, maxOrder, extension, credit: credit?.text ?? provider });
   }
   return sources;
 }
@@ -400,7 +403,7 @@ export function GlobalMosaicObservatory({
           seamlessSky
             ? [["deep", { url: seamlessSky.url, label: describeLayer("deep").label }]]
             : [...deep].flatMap(([slot, { url, label }]): [LayerSlot, SurveySource][] =>
-                url ? [[slot, { url, label }]] : [],
+                url && !isPatchSlot(slot) ? [[slot, { url, label }]] : [],
               ),
         ),
         initial,
@@ -558,7 +561,7 @@ export function GlobalMosaicObservatory({
 
   // Top to bottom, as a reader would list what covers what.
   const visibleLayers = LAYER_ORDER.filter((slot) => layerSnapshot.layers.has(slot)).reverse();
-  const credits = visibleLayers.flatMap((slot) => surveyForLayer(slot)?.credit ?? []);
+  const credits = creditsOf(visibleLayers);
   const failedLayers = LAYER_ORDER.filter(
     (slot) => layerSnapshot.unavailable.has(slot) || layerSnapshot.missingFootprints.has(slot),
   );
@@ -678,12 +681,13 @@ export function GlobalMosaicObservatory({
           {credits.length > 0 && (
             <p className="border-t border-white/10 px-3 py-2 text-[11px] text-slate-300">
               Images :{" "}
-              {credits.map(({ text, url }, position) => (
-                <span key={url}>
+              {credits.map(({ credit, creditUrl, licence }, position) => (
+                <span key={credit}>
                   {position > 0 && " · "}
-                  <a className="underline" href={url} target="_blank" rel="noreferrer">
-                    {text}
-                  </a>
+                  <a className="underline" href={creditUrl} target="_blank" rel="noreferrer">
+                    {credit}
+                  </a>{" "}
+                  <span className="text-slate-400">({licence})</span>
                 </span>
               ))}
             </p>
