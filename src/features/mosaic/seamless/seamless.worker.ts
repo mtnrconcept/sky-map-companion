@@ -10,6 +10,7 @@ import {
 import { parseBlendFile, unzip, type Blend, type Picture } from "./blend-file";
 import { meshInFrame, tileMesh } from "./frame";
 import { gridPosition } from "../sharpen/tile-grid";
+import { cleanPatch } from "./patch";
 import { drawPhoto, PHOTO_TILE, photoTilePath, planPhoto, type PhotoPlan } from "./photo";
 
 /** A tile of a survey, on several servers by preference. */
@@ -18,6 +19,8 @@ export interface PublishedTile {
   sources: readonly string[];
   /** How many orders above the wanted tile: 0 is the tile itself, 1 its parent. */
   depth: number;
+  /** Replaces a burnt DSS2: its stars and colours are repaired first. */
+  patch: boolean;
 }
 
 export interface SeamlessRequest {
@@ -85,7 +88,11 @@ function newContext(width: number, height: number): OffscreenCanvasRenderingCont
   return new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
 }
 
-async function surveyPixels({ sources, depth }: PublishedTile, index: number) {
+async function surveyPixels(
+  { sources, depth, patch }: PublishedTile,
+  order: number,
+  index: number,
+) {
   const published = await download(sources);
   if (!published) return null;
   const bitmap = await createImageBitmap(published, { premultiplyAlpha: "none" });
@@ -94,6 +101,7 @@ async function surveyPixels({ sources, depth }: PublishedTile, index: number) {
   bitmap.close();
   const pixels = context.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data as Pixels;
   widenGaps(pixels, TILE_SIZE);
+  if (patch) cleanPatch(pixels, TILE_SIZE, ORDER_ZERO_PIXEL / 2 ** (order - depth));
   if (depth === 0) return pixels;
   // Rows of a published tile follow the x axis of HEALPix, columns the y axis.
   const { x, y } = gridPosition(depth, index % 4 ** depth);
@@ -161,7 +169,7 @@ async function build(request: SeamlessRequest): Promise<SeamlessTile> {
   const draw = async ({ blend, place }: (typeof layers)[number]) => {
     const { picture, slot } = blend;
     if (!picture) {
-      const pixels = published.get(slot) ?? surveyPixels(surveys.get(slot)!, index);
+      const pixels = published.get(slot) ?? surveyPixels(surveys.get(slot)!, order, index);
       published.set(slot, pixels);
       return pixels;
     }

@@ -8,8 +8,18 @@ import type { SkyMoc } from "./moc";
  * move and the nebulae keep their look. Finer images are laid over it and fade
  * in with the zoom: nothing ever appears at once.
  */
+/**
+ * Surveys used only around some pictures, under them, where DSS2 is burnt out:
+ * star clusters and the cores of galaxies would be a white stain.
+ */
+export const PATCH_SLOTS = ["patch-north", "patch-south"] as const;
+export type PatchSlot = (typeof PATCH_SLOTS)[number];
+export const isPatchSlot = (slot: string): slot is PatchSlot =>
+  PATCH_SLOTS.some((patch) => patch === slot);
+
 /** Bottom to top: the sharpest image wins where several exist. */
 export const DEEP_SLOTS = [
+  ...PATCH_SLOTS,
   "rubin",
   "ground",
   "euclid-q1",

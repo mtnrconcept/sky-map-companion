@@ -103,7 +103,10 @@ Il mesure une fois pour toutes la correction à appliquer à chaque photo et à 
 1. il empile les images de la moins fine à la plus fine, celles en noir et blanc tout en dessous ;
 2. il mesure l'écart de couleur avec ce qui se trouve dessous, puis l'annule au bord par une correction qui s'étale sur toute la photo (raccord par gradients, comme pour un panorama) ;
 3. il calcule l'opacité : la photo devient peu à peu transparente vers son bord. Sur un fond très clair, ce fondu est plus large, arrondi, et suit les formes de l'image ;
-4. là où DSS2 est grillé autour des photos, il autorise le relief de la nébuleuse vu par Pan-STARRS, dans les tons de DSS2 (« halo »).
+4. là où DSS2 est grillé autour des nébuleuses du nord, il autorise le relief vu par Pan-STARRS, dans les tons de DSS2 (« halo ») ;
+5. là où une photo d'amas ou de galaxie serait entourée d'un anneau blanc, il pose sous elle une pièce d'un relevé moins saturé (« patch ») : Pan-STARRS au nord de −29,5°, SkyMapper DR4 plus au sud. La pièce ne couvre que la tache grillée qui touche la photo, et devient transparente là où ce relevé a lui-même un trou, un cœur d'étoile percé ou seulement du bruit. La photo est ensuite corrigée sur cette pièce.
+
+`clean_patch` (Python) et `cleanPatch` (`seamless/patch.ts`) réparent ces relevés de la même façon : les corrections ont été mesurées sur ces pixels, il faut donc les modifier ensemble. Quand aucun relevé n'est meilleur que DSS2, par exemple autour de la nébuleuse N159, le fond reste tel quel. Il le reste aussi dans la lueur lisse d'une nébuleuse (M16, Carène) quand la pièce y ferait une marche visible au bord (`melts`), et dans les champs très larges, où ces relevés ne montrent plus que leurs étoiles.
 
 Les zones où Euclid DR1 a soustrait le cœur des grandes galaxies en même temps que le ciel (trous verts ou noirs) sont laissées au fond, comme les champs vides autour des étoiles très brillantes.
 
