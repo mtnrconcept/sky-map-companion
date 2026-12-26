@@ -8,12 +8,19 @@ import {
   type Instrument,
 } from "@/data/catalog";
 import {
+  altitudeAt,
+  DISC_HORIZON,
   moonPhaseName,
   moonPosition,
   planetPosition,
+  precessionFromJ2000,
+  riseSetTimes,
   sunPosition,
   PLANET_NAMES,
+  type Equatorial,
+  type GeoPosition,
   type PlanetName,
+  type RiseSet,
 } from "@/lib/astro";
 
 export type ObjectKind = "star" | "dso" | "planet" | "moon" | "sun";
@@ -23,6 +30,7 @@ export interface SkyObject {
   name: string;
   subtitle: string;
   kind: ObjectKind;
+  /** J2000 pour les étoiles et le ciel profond, équinoxe de la date pour le système solaire. */
   ra: number;
   dec: number;
   mag: number | null;
@@ -252,6 +260,56 @@ export function findSkyObject(key: string, date: Date): SkyObject | null {
   return solarSystemObjects(date).find((o) => o.key === key) ?? null;
 }
 
-export function instrumentLabel(i: Instrument) {
-  return INSTRUMENT_LABELS[i];
+export function instrumentLabel({ kind, instrument }: Pick<SkyObject, "kind" | "instrument">) {
+  return kind === "sun" ? "Filtre solaire certifié obligatoire" : INSTRUMENT_LABELS[instrument];
+}
+
+type Located = Pick<SkyObject, "key" | "kind" | "ra" | "dec">;
+
+const isFixed = ({ kind }: Pick<SkyObject, "kind">) => kind === "star" || kind === "dso";
+
+/** Prépare le calcul des positions du ciel à une date : la précession n'est établie qu'une fois. */
+export function skyAt(date: Date): (object: Located) => Equatorial {
+  const precess = precessionFromJ2000(date);
+  return (object) => (isFixed(object) ? precess(object) : solarPosition(object, date));
+}
+
+function solarPosition({ key }: Pick<SkyObject, "key">, date: Date): Equatorial {
+  if (key === "sun") return sunPosition(date);
+  if (key === "moon") return moonPosition(date);
+  const name = PLANET_NAMES.find((planet) => key === `planet:${planet}`);
+  if (!name) throw new Error(`Objet du système solaire inconnu : ${key}`);
+  return planetPosition(name, date);
+}
+
+/**
+ * Lever, coucher et culmination du jour. La Lune se décale d'environ 50 minutes
+ * par jour : les astres mobiles sont donc suivis pendant toute la journée.
+ */
+export function objectRiseSet(object: Located, dayStart: Date, pos: GeoPosition): RiseSet {
+  if (isFixed(object)) return riseSetTimes(skyAt(dayStart)(object), dayStart, pos);
+  const disc = object.kind === "sun" || object.kind === "moon";
+  return riseSetTimes(
+    (date) => solarPosition(object, date),
+    dayStart,
+    pos,
+    disc ? DISC_HORIZON : undefined,
+  );
+}
+
+/** Magnitude la plus faible perceptible à l'œil nu selon la hauteur du Soleil. */
+export function skyLimitMagnitude(sunAltitude: number): number {
+  if (sunAltitude > -1) return -3.5;
+  if (sunAltitude > -6) return 0.5;
+  if (sunAltitude > -12) return 3.5;
+  return Infinity;
+}
+
+export function sunAltitudeAt(date: Date, pos: GeoPosition): number {
+  return altitudeAt(sunPosition(date), date, pos);
+}
+
+/** Vrai lorsque la lumière du jour ou du crépuscule noie l'objet. */
+export function hiddenByDaylight(object: Pick<SkyObject, "mag">, sunAltitude: number): boolean {
+  return (object.mag ?? 10) > skyLimitMagnitude(sunAltitude);
 }

@@ -11,47 +11,50 @@ import {
   searchForCell,
   type CellSearch,
 } from "@/features/mosaic/domain/cell-selection";
-import { useAstroStack } from "@/hooks/useAstroStack";
+import { useAstroStack, type AstroObject } from "@/hooks/useAstroStack";
 import { useZoneObjects } from "@/hooks/useZoneObjects";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/astrostack")({
   validateSearch: (search: Record<string, unknown>): CellSearch =>
     searchForCell(cellFromSearch(search)),
   head: () => ({
     meta: [
-      { title: "AstroStack Global — Moteur de fusion astrophotographique" },
+      { title: "AstroStack — Astrophotographie collaborative — Carte du Ciel" },
       {
         name: "description",
         content:
-          "Déposez des RAW privés, suivez leur qualification WCS et contribuez aux masters astrophotographiques mondiaux.",
+          "Déposez vos poses RAW ou FITS, suivez leur analyse scientifique et contribuez à des images du ciel profond assemblées par la communauté.",
       },
     ],
   }),
   component: AstroStackPage,
 });
 
-function GlobalStats({ objects }: { objects: ReturnType<typeof useAstroStack>["objects"] }) {
-  const totalLights = objects.reduce((s, o) => s + o.total_lights, 0);
-  const totalContribs = objects.reduce((s, o) => s + o.total_contributors, 0);
-  const totalHours = objects.reduce((s, o) => s + o.total_exposure_hours, 0);
-  const mastersCount = objects.filter((o) => o.master_image_url).length;
+function GlobalStats({ objects }: { objects: AstroObject[] | null }) {
+  const count = (value: (object: AstroObject) => number) =>
+    objects
+      ? Math.round(objects.reduce((sum, object) => sum + value(object), 0)).toLocaleString("fr-FR")
+      : "—";
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {[
-        { label: "Frames mondiales", value: totalLights.toLocaleString(), icon: "🖼️" },
-        { label: "Contributeurs", value: totalContribs.toLocaleString(), icon: "👥" },
-        { label: "Heures de pose", value: `${totalHours.toFixed(0)}h`, icon: "⏱️" },
-        { label: "Masters générés", value: mastersCount.toString(), icon: "🌌" },
+        { label: "Images validées", value: count((o) => o.total_lights), icon: "🖼️" },
+        { label: "Participations", value: count((o) => o.total_contributors), icon: "👥" },
+        { label: "Heures de pose", value: count((o) => o.total_exposure_hours), icon: "⏱️" },
+        { label: "Masters publiés", value: count((o) => (o.master_image_url ? 1 : 0)), icon: "🌌" },
       ].map((s) => (
         <Card key={s.label} className="bg-card/50 backdrop-blur-sm">
           <CardContent className="p-3 text-center">
-            <p className="text-xl">{s.icon}</p>
-            <p className="text-lg font-bold tabular-nums mt-1">{s.value}</p>
-            <p className="text-[10px] text-muted-foreground">{s.label}</p>
+            <p className="text-xl" aria-hidden="true">
+              {s.icon}
+            </p>
+            <p className="mt-1 text-lg font-bold tabular-nums">{s.value}</p>
+            <p className="text-xs text-muted-foreground">{s.label}</p>
           </CardContent>
         </Card>
       ))}
@@ -62,6 +65,8 @@ function GlobalStats({ objects }: { objects: ReturnType<typeof useAstroStack>["o
 function AstroStackPage() {
   const {
     objects,
+    catalogue,
+    catalogueFailed,
     selectedObject,
     publicStatus,
     isLoadingStatus,
@@ -87,10 +92,10 @@ function AstroStackPage() {
   );
 
   const nearest = zoneObjects.objects?.[0];
-  const zoneObject = nearest?.inZone ? nearest.object : null;
+  const zoneObjectId = nearest?.inZone ? nearest.object.id : null;
   useEffect(() => {
-    if (zoneObject) selectObject(zoneObject);
-  }, [zoneObject, selectObject]);
+    if (zoneObjectId) selectObject(zoneObjectId);
+  }, [zoneObjectId, selectObject]);
 
   return (
     <main className="min-h-[100dvh] bg-background pb-24">
@@ -126,14 +131,16 @@ function AstroStackPage() {
         )}
 
         {/* Stats globales */}
-        <GlobalStats objects={objects} />
+        <GlobalStats objects={catalogue} />
 
         {/* Layout principal : liste + détail */}
-        <div className="grid gap-6 lg:grid-cols-[280px_1fr]" style={{ minHeight: 700 }}>
+        <div className="grid items-start gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
           {/* Panneau gauche : liste des objets */}
           <div
-            className="rounded-xl border border-border overflow-hidden flex flex-col"
-            style={{ maxHeight: 700 }}
+            className={cn(
+              "flex flex-col overflow-hidden rounded-xl border border-border lg:max-h-[700px]",
+              selectedObject ? "max-h-72" : "max-h-[700px]",
+            )}
           >
             <div className="px-3 py-2 border-b border-border bg-muted/30">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">
@@ -142,22 +149,28 @@ function AstroStackPage() {
             </div>
             <AstroObjectList
               objects={objects}
-              selected={selectedObject}
+              selectedId={selectedObject?.id ?? null}
               onSelect={selectObject}
               searchQuery={searchQuery}
               onSearch={setSearchQuery}
               isLoading={isLoadingObjects}
+              failed={catalogueFailed}
+              onRetry={refresh}
             />
           </div>
 
           {/* Panneau droit : onglets */}
           {selectedObject ? (
-            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
+            <Tabs
+              className="min-w-0"
+              value={activeTab}
+              onValueChange={(v) => setActiveTab(v as typeof activeTab)}
+            >
               <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="master">🌌 Master mondial</TabsTrigger>
-                <TabsTrigger value="upload">📤 Contribuer</TabsTrigger>
+                <TabsTrigger value="master">Master</TabsTrigger>
+                <TabsTrigger value="upload">Contribuer</TabsTrigger>
                 <TabsTrigger value="queue">
-                  📋 File d'upload
+                  Mes envois
                   {userUploads.length > 0 && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px]">
                       {userUploads.length}
@@ -197,7 +210,13 @@ function AstroStackPage() {
                     </p>
                   </CardHeader>
                   <CardContent>
-                    <AstroUploadZone objectId={selectedObject.id} onUpload={uploadFrames} />
+                    <AstroUploadZone
+                      objectId={selectedObject.id}
+                      onUpload={(drafts) => {
+                        void uploadFrames(drafts);
+                        setActiveTab("queue");
+                      }}
+                    />
                   </CardContent>
                 </Card>
 

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { throwUnlessDuplicate } from "@/lib/social";
 import { useAuth } from "./useAuth";
 
 export function useFavorites() {
@@ -36,7 +37,7 @@ export function useFavorites() {
       const { error } = await supabase
         .from("favorites")
         .insert({ object_id: objectId, user_id: user.id });
-      if (error) throw error;
+      throwUnlessDuplicate(error);
       return "added" as const;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["favorites"] }),
@@ -48,5 +49,6 @@ export function useFavorites() {
     isFavorite: (id: string) => ids.has(id),
     toggle,
     loading: query.isLoading,
+    failed: query.isError,
   };
 }

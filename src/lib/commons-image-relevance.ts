@@ -17,6 +17,9 @@ const BLOCKED_PHOTO_TERMS = [
   "simulation",
 ];
 
+/** Originaux et, depuis 2026, vignettes servies par un domaine distinct. */
+const IMAGE_HOSTS = new Set(["upload.wikimedia.org", "thumb.wikimedia.org"]);
+
 function normalize(value: string): string {
   return value
     .normalize("NFD")
@@ -34,11 +37,16 @@ export function isAllowedCommonsAssetUrl(value: string, type: "image" | "page"):
   try {
     const url = new URL(value);
     if (url.protocol !== "https:") return false;
-    if (type === "image") return url.hostname === "upload.wikimedia.org";
+    if (type === "image") return IMAGE_HOSTS.has(url.hostname);
     return url.hostname === "commons.wikimedia.org";
   } catch {
     return false;
   }
+}
+
+/** Même image à une autre largeur standard ; un original déjà petit reste inchangé. */
+export function resizeCommonsThumb(url: string, width: 330 | 500 | 960 | 1920): string {
+  return url.replace(/(\/(?:[\w-]*-)?)\d+px-(?=[^/]*$)/, `$1${width}px-`);
 }
 
 export function commonsPhotoMatchesObject(
@@ -49,7 +57,6 @@ export function commonsPhotoMatchesObject(
   if (matchTerms.length === 0) return false;
 
   const haystack = normalize(`${title} ${description}`);
-  const compactHaystack = haystack.replace(/\s+/g, "");
   if (!haystack) return false;
 
   if (BLOCKED_PHOTO_TERMS.some((term) => haystack.includes(normalize(term)))) return false;
@@ -59,9 +66,11 @@ export function commonsPhotoMatchesObject(
     if (!normalizedTerm) return false;
 
     // Catalog identifiers are frequently written both as "NGC 6960" and "NGC6960".
-    const compactTerm = compactIdentifier(term);
-    if (/^(m|ngc|ic|c)\d+[a-z]?$/.test(compactTerm)) {
-      return compactHaystack.includes(compactTerm);
+    // « Messier 1 » vaut « M 1 », mais jamais « M101 ».
+    const identifier = /^(m|ngc|ic|c)(\d+[a-z]?)$/.exec(compactIdentifier(term));
+    if (identifier) {
+      const prefix = identifier[1] === "m" ? "(?:m|messier)" : identifier[1];
+      return new RegExp(`(?:^|[^a-z])${prefix} ?0*${identifier[2]}(?![0-9])`).test(haystack);
     }
 
     const escaped = normalizedTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -262,7 +262,7 @@ export interface GearCategory {
 }
 
 const SHOP = "https://www.astroshop.de/fr";
-const search = (q: string) => `${SHOP}/search?sSearch=${encodeURIComponent(q)}`;
+const search = (q: string) => `${SHOP}/?${new URLSearchParams({ q })}`;
 
 export const GEAR: GearCategory[] = [
   {
@@ -274,7 +274,7 @@ export const GEAR: GearCategory[] = [
         name: "Télescopes (toutes catégories)",
         desc: "Le rayon complet : Newton, Dobson, lunettes, Maksutov, Schmidt-Cassegrain.",
         price: "dès 100 €",
-        url: `${SHOP}/telescopes/c/1`,
+        url: `${SHOP}/telescopes/10`,
       },
       {
         name: "Dobson 150-250 mm",
@@ -317,7 +317,7 @@ export const GEAR: GearCategory[] = [
         name: "Montures (catalogue)",
         desc: "Azimutales, équatoriales, GoTo, harmoniques.",
         price: "dès 150 €",
-        url: `${SHOP}/montures/c/3`,
+        url: `${SHOP}/montures-accessoires/montures/15_55_10`,
       },
       {
         name: "Monture équatoriale GoTo",
@@ -354,7 +354,7 @@ export const GEAR: GearCategory[] = [
         name: "Oculaires (catalogue)",
         desc: "Plössl, grand champ 68-82°, ultra grand champ 100°.",
         price: "dès 30 €",
-        url: `${SHOP}/oculaires/c/2`,
+        url: search("oculaire"),
       },
       {
         name: "Oculaires grand champ 68-82°",
@@ -391,7 +391,7 @@ export const GEAR: GearCategory[] = [
         name: "Caméras astronomiques",
         desc: "Le catalogue complet : planétaire, ciel profond, guidage.",
         price: "dès 150 €",
-        url: `${SHOP}/cameras-astronomiques/c/18`,
+        url: search("caméra astronomique"),
       },
       {
         name: "Caméras planétaires",
@@ -434,7 +434,7 @@ export const GEAR: GearCategory[] = [
         name: "Filtres (catalogue)",
         desc: "UHC, OIII, bande étroite, solaires, planétaires.",
         price: "dès 25 €",
-        url: `${SHOP}/filtres/c/13`,
+        url: search("filtre"),
       },
       {
         name: "Filtres UHC / anti-pollution",
@@ -471,7 +471,7 @@ export const GEAR: GearCategory[] = [
         name: "Jumelles (catalogue)",
         desc: "Toutes les jumelles d'observation astronomique.",
         price: "dès 60 €",
-        url: `${SHOP}/jumelles/c/6`,
+        url: search("jumelles"),
       },
       {
         name: "Jumelles 10×50",
@@ -612,7 +612,7 @@ export const SOFTWARE = [
   {
     name: "WinJUPOS",
     desc: "Dérotation planétaire et mesures sur Jupiter, Mars et Saturne.",
-    url: "http://jupos.privat.t-online.de/",
+    url: "https://jupos.org/gh/download.htm",
   },
   {
     name: "Stellarium",
@@ -627,7 +627,7 @@ export const SOFTWARE = [
   {
     name: "Sequator",
     desc: "Empilement paysage nocturne très simple, ciel et sol séparés.",
-    url: "https://sites.google.com/site/sequatorglobal/",
+    url: "https://sites.google.com/view/sequator/",
   },
   {
     name: "PixInsight",
@@ -660,7 +660,7 @@ export const PLANNING = [
   {
     name: "IMO — pluies de météores",
     desc: "Calendrier officiel annuel des essaims et de leur ZHR.",
-    url: "https://www.imo.net/resources/calendar/",
+    url: "https://www.imo.net/calendar/",
   },
   {
     name: "Telescopius",
@@ -759,19 +759,19 @@ export const VIDEOS = [
     url: "https://www.youtube.com/@AstroGuigeek",
   },
   {
-    name: "Le Sptinik",
-    desc: "Vulgarisation astronomique en français.",
-    url: "https://www.youtube.com/@LeSptinik",
+    name: "Ciel & Espace",
+    desc: "La chaîne du magazine de l'Association française d'astronomie.",
+    url: "https://www.youtube.com/@CieletespaceFr",
   },
   {
     name: "La Chaîne Astro",
-    desc: "Actualité et observation commentées en français.",
-    url: "https://www.youtube.com/@LaChaineAstro",
+    desc: "Chaîne francophone consacrée à la pratique de l'astronomie amateur.",
+    url: "https://www.youtube.com/@cdlc48",
   },
   {
-    name: "Astro Photons",
-    desc: "Astrophotographie francophone, du matériel au traitement Siril.",
-    url: "https://www.youtube.com/@AstroPhotons",
+    name: "Le Petit Astronome",
+    desc: "Vulgarisation astronomique en français : la vie, l'Univers et le reste.",
+    url: "https://www.youtube.com/@PetitAstronome",
   },
   {
     name: "Peter Zelinka",

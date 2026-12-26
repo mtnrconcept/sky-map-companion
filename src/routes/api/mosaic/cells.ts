@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createAdminClient, noStoreJson } from "@/lib/api-auth.server";
+import { createAdminClient, noStoreJson, withDatabase } from "@/lib/api-auth.server";
 
 export const Route = createFileRoute("/api/mosaic/cells")({
   server: {
     handlers: {
-      GET: async ({ request }) => {
+      GET: withDatabase(async ({ request }) => {
         const url = new URL(request.url);
         const order = Number(url.searchParams.get("order"));
         const indices = (url.searchParams.get("indices") ?? "")
@@ -36,7 +36,7 @@ export const Route = createFileRoute("/api/mosaic/cells")({
             tile_path: undefined,
           })),
         });
-      },
+      }),
     },
   },
 });

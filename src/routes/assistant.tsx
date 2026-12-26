@@ -2,12 +2,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { Mic, MicOff, Compass, Volume2, VolumeX, Telescope } from "lucide-react";
+import { Compass, Mic, MicOff, RotateCcw, Telescope, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/AppNav";
+import { LocationPicker } from "@/components/LocationPicker";
+import { COMPASS_MESSAGES, useDeviceCompass } from "@/hooks/useDeviceCompass";
+import { formatTime } from "@/lib/astro";
 import { useSky } from "@/lib/sky-store";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   Conversation,
   ConversationContent,
@@ -76,90 +78,81 @@ interface SpeechRecognitionWindow extends Window {
   webkitSpeechRecognition?: SpeechRecognitionConstructor;
 }
 
+/** Le serveur répond par une phrase en français ; une coupure réseau, par un message technique. */
+const errorMessage = ({ message }: Error) =>
+  /failed to fetch|network|load failed/i.test(message)
+    ? "Connexion interrompue. Vérifiez votre réseau."
+    : message || "Une erreur est survenue.";
+
+const MAX_QUESTION_LENGTH = 2000;
+
+/** Retire la mise en forme Markdown, que la synthèse vocale lirait à voix haute. */
+const spokenText = (markdown: string) =>
+  markdown.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*_`#>|]+|-{2,}/g, " ");
+
+/** Vega répond par du texte : une image distante pourrait transmettre l'échange à un tiers. */
+const TEXT_ONLY = { img: () => null };
+
 function AssistantPage() {
   const { location, date } = useSky();
-  const [heading, setHeading] = useState<number | null>(null);
-  const [pitch, setPitch] = useState<number | null>(null);
-  const [compassOn, setCompassOn] = useState(false);
+  const compass = useDeviceCompass();
   const [listening, setListening] = useState(false);
   const [speak, setSpeak] = useState(false);
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const spokenRef = useRef<string | null>(null);
+  const heading = compass.direction?.azimuth ?? null;
 
-  const ctxRef = useRef({ location, date, heading, pitch });
-  ctxRef.current = { location, date, heading, pitch };
+  const ctxRef = useRef({ location, date, direction: compass.direction });
+  ctxRef.current = { location, date, direction: compass.direction };
 
-  const { messages, sendMessage, status, error } = useChat({
+  const { messages, sendMessage, regenerate, stop, status, error } = useChat({
     transport: new DefaultChatTransport({
       api: "/api/chat",
-      prepareSendMessagesRequest: ({ messages: m }) => ({
-        body: {
-          messages: m,
-          context: {
-            latitude: ctxRef.current.location.latitude,
-            longitude: ctxRef.current.location.longitude,
-            locationName: ctxRef.current.location.name,
-            dateISO: ctxRef.current.date.toISOString(),
-            heading: ctxRef.current.heading,
-            pitch: ctxRef.current.pitch,
+      prepareSendMessagesRequest: ({ messages: history }) => {
+        const { location: place, date: when, direction } = ctxRef.current;
+        return {
+          body: {
+            messages: history.map(({ role, parts }) => ({
+              role,
+              parts: parts.filter((part) => part.type === "text"),
+            })),
+            context: {
+              latitude: place.latitude,
+              longitude: place.longitude,
+              locationName: place.name,
+              dateISO: when.toISOString(),
+              timeZone: place.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+              heading: direction?.azimuth ?? null,
+              pitch: direction?.altitude ?? null,
+            },
           },
-        },
-      }),
+        };
+      },
     }),
-    onError: (e) => toast.error(e.message || "L'assistant est indisponible"),
   });
 
   const busy = status === "submitted" || status === "streaming";
 
   useEffect(() => {
-    textareaRef.current?.focus();
-  }, []);
-  useEffect(() => {
-    if (!busy) textareaRef.current?.focus();
+    // Sur écran tactile, le focus ouvrirait le clavier par-dessus la réponse.
+    if (!busy && window.matchMedia("(pointer: fine)").matches) textareaRef.current?.focus();
   }, [busy]);
 
-  // Boussole
-  const enableCompass = useCallback(async () => {
-    if (compassOn) {
-      setCompassOn(false);
-      setHeading(null);
-      setPitch(null);
-      return;
-    }
-    const anyOrientation = DeviceOrientationEvent as unknown as {
-      requestPermission?: () => Promise<string>;
-    };
-    if (typeof anyOrientation?.requestPermission === "function") {
-      try {
-        const res = await anyOrientation.requestPermission();
-        if (res !== "granted") {
-          toast.error("Accès à la boussole refusé");
-          return;
-        }
-      } catch {
-        toast.error("Boussole indisponible sur cet appareil");
-        return;
-      }
-    }
-    setCompassOn(true);
-  }, [compassOn]);
-
   useEffect(() => {
-    if (!compassOn) return;
-    const handler = (e: DeviceOrientationEvent & { webkitCompassHeading?: number }) => {
-      const h = e.webkitCompassHeading ?? (e.alpha !== null ? 360 - e.alpha : null);
-      if (h !== null && Number.isFinite(h)) setHeading((h + 360) % 360);
-      if (e.beta !== null) setPitch(Math.max(-90, Math.min(90, 90 - Math.abs(e.beta))));
-    };
-    window.addEventListener("deviceorientationabsolute", handler as EventListener);
-    window.addEventListener("deviceorientation", handler as EventListener);
-    return () => {
-      window.removeEventListener("deviceorientationabsolute", handler as EventListener);
-      window.removeEventListener("deviceorientation", handler as EventListener);
-    };
-  }, [compassOn]);
+    const message = COMPASS_MESSAGES[compass.status];
+    if (message) toast.error(message);
+  }, [compass.status]);
+
+  // En quittant la page, ni le micro ni la voix ne restent actifs.
+  useEffect(
+    () => () => {
+      recognitionRef.current?.stop();
+      window.speechSynthesis?.cancel();
+    },
+    [],
+  );
 
   // Dictée vocale
   const toggleMic = useCallback(() => {
@@ -184,7 +177,7 @@ function AssistantPage() {
         const transcript = ev.results[i]?.[0]?.transcript;
         if (transcript) text += transcript;
       }
-      setInput(text);
+      setInput(text.slice(0, MAX_QUESTION_LENGTH));
     };
     rec.onerror = () => {
       setListening(false);
@@ -198,7 +191,7 @@ function AssistantPage() {
 
   // Synthèse vocale des réponses
   useEffect(() => {
-    if (!speak || busy) return;
+    if (!speak || busy || !window.speechSynthesis) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant") return;
     const text = last.parts
@@ -207,7 +200,7 @@ function AssistantPage() {
       .trim();
     if (!text || spokenRef.current === last.id) return;
     spokenRef.current = last.id;
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new SpeechSynthesisUtterance(spokenText(text));
     u.lang = "fr-FR";
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(u);
@@ -229,24 +222,34 @@ function AssistantPage() {
 
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pb-6">
         <div className="flex flex-wrap items-center gap-2 py-3">
-          <Badge variant="outline">{location.name}</Badge>
-          <Badge variant="outline" suppressHydrationWarning>
-            {date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
-          </Badge>
-          <Button size="sm" variant={compassOn ? "default" : "outline"} onClick={enableCompass}>
-            <Compass className="size-4" />
-            {compassOn
-              ? heading === null
+          <LocationPicker className="border border-input" />
+          <time
+            dateTime={date.toISOString()}
+            className="px-1 font-mono text-xs text-muted-foreground"
+            suppressHydrationWarning
+          >
+            {formatTime(date, location.timeZone)}
+          </time>
+          <Button
+            size="sm"
+            variant={compass.listening ? "default" : "outline"}
+            aria-pressed={compass.listening}
+            onClick={compass.listening ? compass.stop : () => void compass.start()}
+          >
+            <Compass aria-hidden="true" />
+            {!compass.listening
+              ? "Activer la boussole"
+              : heading === null
                 ? "Boussole…"
-                : `${Math.round(heading)}°`
-              : "Activer la boussole"}
+                : `Boussole : ${Math.round(heading) % 360}°`}
           </Button>
           <Button
             size="sm"
             variant={speak ? "default" : "outline"}
+            aria-pressed={speak}
             onClick={() => {
               setSpeak((v) => !v);
-              if (speak) window.speechSynthesis.cancel();
+              if (speak) window.speechSynthesis?.cancel();
             }}
           >
             {speak ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
@@ -283,7 +286,9 @@ function AssistantPage() {
                 <MessageContent>
                   {m.parts.map((part, i) =>
                     part.type === "text" ? (
-                      <MessageResponse key={i}>{part.text}</MessageResponse>
+                      <MessageResponse key={i} components={TEXT_ONLY}>
+                        {part.text}
+                      </MessageResponse>
                     ) : null,
                   )}
                 </MessageContent>
@@ -294,9 +299,12 @@ function AssistantPage() {
               <Shimmer className="px-2 text-sm">Vega consulte le ciel…</Shimmer>
             )}
             {error && (
-              <p className="px-2 text-sm text-destructive">
-                {error.message || "Une erreur est survenue."}
-              </p>
+              <div role="alert" className="flex flex-wrap items-center gap-3 px-2 text-sm">
+                <p className="text-destructive">{errorMessage(error)}</p>
+                <Button size="sm" variant="outline" onClick={() => void regenerate()}>
+                  <RotateCcw aria-hidden="true" /> Réessayer
+                </Button>
+              </div>
             )}
           </ConversationContent>
           <ConversationScrollButton />
@@ -312,6 +320,8 @@ function AssistantPage() {
           <PromptInputTextarea
             ref={textareaRef}
             value={input}
+            maxLength={MAX_QUESTION_LENGTH}
+            aria-label="Votre question"
             onChange={(e) => setInput(e.target.value)}
             placeholder={listening ? "Je vous écoute…" : "Posez votre question sur le ciel…"}
           />
@@ -321,11 +331,17 @@ function AssistantPage() {
               size="icon-sm"
               variant={listening ? "default" : "ghost"}
               onClick={toggleMic}
-              aria-label="Dictée vocale"
+              aria-label={listening ? "Arrêter la dictée" : "Dicter la question"}
+              aria-pressed={listening}
             >
               {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
             </Button>
-            <PromptInputSubmit status={status} disabled={!input.trim() || busy} />
+            <PromptInputSubmit
+              status={status === "error" ? "ready" : status}
+              onStop={() => void stop()}
+              aria-label={busy ? "Arrêter la réponse" : "Envoyer"}
+              disabled={!busy && !input.trim()}
+            />
           </PromptInputFooter>
         </PromptInput>
       </div>

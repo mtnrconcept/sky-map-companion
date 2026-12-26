@@ -36,7 +36,10 @@ describe("Aladin Lite bundled loader", () => {
     const [first, second] = await Promise.all([loadAladinLite(), loadAladinLite()]);
     expect(second).toBe(first);
 
-    const element = {} as HTMLElement;
+    const zoom = { setAttribute: vi.fn(), closest: () => null };
+    const element = {
+      querySelectorAll: (selector: string) => (selector.includes("zoom-in") ? [zoom] : []),
+    } as unknown as HTMLElement;
     const options = {
       survey: DSS2_ID,
       fov: 360,
@@ -49,7 +52,9 @@ describe("Aladin Lite bundled loader", () => {
       showContextMenu: true,
       showFullscreenControl: true,
     };
+    vi.stubGlobal("HTMLInputElement", class {});
     const viewer = first.aladin(element, options);
+    expect(zoom.setAttribute).toHaveBeenCalledWith("aria-label", "Zoom avant");
     const baseUrl = hipsServiceUrlForSurvey(DSS2_ID);
     expect(sdkMock.aladin).toHaveBeenCalledWith(
       element,
@@ -89,7 +94,10 @@ describe("Aladin Lite bundled loader", () => {
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
     const { loadAladinLite, releaseAladin } = await import("./aladin-lite");
     const api = await loadAladinLite();
-    const element = { replaceChildren: vi.fn() } as unknown as HTMLElement;
+    const element = {
+      replaceChildren: vi.fn(),
+      querySelectorAll: () => [],
+    } as unknown as HTMLElement;
     const viewer = api.aladin(element, { survey: DSS2_ID } as never);
 
     viewer.swapImageLayers("a", "b");

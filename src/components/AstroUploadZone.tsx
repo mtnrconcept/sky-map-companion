@@ -1,5 +1,7 @@
-import { useCallback, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { Upload } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -7,272 +9,183 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import {
+  ACCEPTED_FRAMES,
+  contributionMetadataSchema,
+  frameFileProblem,
+  type ContributionMetadata,
+} from "@/features/astrostack/domain/contribution-metadata";
 import type { AstroUploadDraft } from "@/hooks/useAstroStack";
-
-interface Props {
-  objectId: string;
-  onUpload: (drafts: AstroUploadDraft[]) => void;
-  disabled?: boolean;
-}
+import { cn } from "@/lib/utils";
 
 const FRAME_TYPES = [
-  { value: "light", label: "LIGHT — pose sur l'objet", color: "text-blue-400" },
-  { value: "dark", label: "DARK — même temp/gain/durée", color: "text-red-400" },
-  { value: "flat", label: "FLAT — calibration optique", color: "text-yellow-400" },
-  { value: "bias", label: "BIAS — offset capteur", color: "text-purple-400" },
+  { value: "light", hint: "pose sur l'objet", color: "text-blue-400" },
+  { value: "dark", hint: "capuchon fermé, même réglage", color: "text-red-400" },
+  { value: "flat", hint: "fond uniforme", color: "text-yellow-400" },
+  { value: "bias", hint: "pose la plus courte", color: "text-purple-400" },
 ] as const;
 
-const ACCEPTED =
-  ".fit,.fits,.fts,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.dng,.tiff,.tif,.png,.jpg,.jpeg";
+/** Champs facultatifs, dans l'ordre d'affichage. */
+const TEXT_FIELDS = [
+  { key: "telescope", label: "Télescope", placeholder: "Ex. SW 200/1000" },
+  { key: "camera", label: "Caméra", placeholder: "Ex. ASI294MC" },
+] as const;
+const NUMBER_FIELDS = [
+  { key: "focal_length_mm", label: "Focale (mm)", placeholder: "1000" },
+  { key: "aperture_mm", label: "Ouverture (mm)", placeholder: "200" },
+  { key: "pixel_size_um", label: "Taille des pixels (µm)", placeholder: "4,63" },
+  { key: "exposure_s", label: "Pose (s)", placeholder: "300" },
+  { key: "gain", label: "Gain (nombre entier)", placeholder: "120" },
+  { key: "temperature_c", label: "Température du capteur (°C)", placeholder: "-10" },
+] as const;
 
-export function AstroUploadZone({ objectId, onUpload, disabled }: Props) {
-  const [frameType, setFrameType] = useState<"light" | "dark" | "flat" | "bias">("light");
-  const [isDragOver, setIsDragOver] = useState(false);
-  // Instrument
-  const [telescope, setTelescope] = useState("");
-  const [camera, setCamera] = useState("");
-  const [focalLength, setFocalLength] = useState("");
-  const [aperture, setAperture] = useState("");
-  const [exposure, setExposure] = useState("");
-  const [gain, setGain] = useState("");
-  const [temperature, setTemperature] = useState("");
-  const [filter, setFilter] = useState("");
+type FieldKey = (typeof TEXT_FIELDS)[number]["key"] | (typeof NUMBER_FIELDS)[number]["key"];
+const FIELD_LABELS = new Map<string, string>(
+  [...TEXT_FIELDS, ...NUMBER_FIELDS].map(({ key, label }) => [key, label]),
+);
+
+const FILTERS = ["L", "R", "G", "B", "Ha", "OIII", "SII", "Hbeta", "UV", "IR"];
+const NO_FILTER = "aucun";
+const LICENCE_REQUIRED = "Acceptez d'abord la licence de diffusion ci-dessus.";
+
+export function AstroUploadZone({
+  objectId,
+  onUpload,
+}: {
+  objectId: string;
+  onUpload: (drafts: AstroUploadDraft[]) => void;
+}) {
+  const formId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [frameType, setFrameType] = useState<ContributionMetadata["frame_type"]>("light");
+  const [fields, setFields] = useState<Partial<Record<FieldKey, string>>>({});
+  const [filter, setFilter] = useState(NO_FILTER);
   const [binning, setBinning] = useState("1");
-  const [pixelSize, setPixelSize] = useState("");
-  const [licence, setLicence] = useState<"CC-BY-4.0" | "CC-BY-SA-4.0" | "CC0-1.0">("CC-BY-4.0");
-  const [licenceAccepted, setLicenceAccepted] = useState(false);
+  const [licence, setLicence] = useState<ContributionMetadata["licence_code"]>("CC-BY-4.0");
+  const [accepted, setAccepted] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
 
-  const buildDraft = useCallback(
-    (file: File): AstroUploadDraft => ({
-      file,
+  const submit = (files: FileList | null) => {
+    if (!files?.length) return;
+    if (!accepted) return setProblems([LICENCE_REQUIRED]);
+
+    const filled = Object.entries(fields).filter(([, value]) => value.trim());
+    const metadata = contributionMetadataSchema.safeParse({
       object_id: objectId,
       frame_type: frameType,
-      ...(telescope ? { telescope } : {}),
-      ...(camera ? { camera } : {}),
-      ...(focalLength ? { focal_length_mm: Number(focalLength) } : {}),
-      ...(aperture ? { aperture_mm: Number(aperture) } : {}),
-      ...(exposure ? { exposure_s: Number(exposure) } : {}),
-      ...(gain ? { gain: Number(gain) } : {}),
-      ...(temperature ? { temperature_c: Number(temperature) } : {}),
-      ...(filter ? { filter_name: filter } : {}),
-      ...(pixelSize ? { pixel_size_um: Number(pixelSize) } : {}),
-      binning: Number(binning),
       licence_code: licence,
-    }),
-    [
-      objectId,
-      frameType,
-      telescope,
-      camera,
-      focalLength,
-      aperture,
-      exposure,
-      gain,
-      temperature,
-      filter,
-      binning,
-      pixelSize,
-      licence,
-    ],
-  );
+      binning: Number(binning),
+      ...(filter === NO_FILTER ? {} : { filter_name: filter }),
+      ...Object.fromEntries(
+        filled.map(([key, value]) => [
+          key,
+          TEXT_FIELDS.some((field) => field.key === key)
+            ? value.trim()
+            : Number(value.replace(",", ".")),
+        ]),
+      ),
+    });
+    if (!metadata.success) {
+      const invalid = new Set(metadata.error.issues.map(({ path }) => String(path[0])));
+      return setProblems(
+        Array.from(invalid, (key) => `${FIELD_LABELS.get(key) ?? key} : valeur invalide.`),
+      );
+    }
 
-  const handleFiles = useCallback(
-    (files: FileList | null) => {
-      if (!files || files.length === 0 || !licenceAccepted) return;
-      const drafts = Array.from(files).map(buildDraft);
-      onUpload(drafts);
-    },
-    [buildDraft, onUpload, licenceAccepted],
+    const candidates = Array.from(files);
+    const refused = candidates.flatMap((file) => frameFileProblem(file) ?? []);
+    setProblems(refused);
+    const drafts = candidates
+      .filter((file) => frameFileProblem(file) === null)
+      .map((file) => ({ ...metadata.data, file }));
+    if (drafts.length > 0) onUpload(drafts);
+  };
+
+  const field = (key: FieldKey, label: string, placeholder: string, numeric: boolean) => (
+    <Field key={key} label={label} htmlFor={`${formId}-${key}`}>
+      <Input
+        id={`${formId}-${key}`}
+        inputMode={numeric ? (key === "temperature_c" ? "text" : "decimal") : undefined}
+        maxLength={200}
+        placeholder={placeholder}
+        value={fields[key] ?? ""}
+        onChange={(event) => setFields((current) => ({ ...current, [key]: event.target.value }))}
+        className="h-9 text-sm"
+      />
+    </Field>
   );
 
   return (
     <div className="space-y-4">
-      {/* Type de frame */}
-      <div className="space-y-1.5">
-        <Label>Type de frame *</Label>
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-medium">Type de pose</legend>
         <div className="grid grid-cols-2 gap-2">
-          {FRAME_TYPES.map((t) => (
+          {FRAME_TYPES.map((type) => (
             <button
-              key={t.value}
+              key={type.value}
               type="button"
-              onClick={() => setFrameType(t.value)}
-              className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
-                frameType === t.value
+              aria-pressed={frameType === type.value}
+              onClick={() => setFrameType(type.value)}
+              className={cn(
+                "rounded-lg border px-3 py-2 text-left text-xs transition-colors",
+                frameType === type.value
                   ? "border-primary bg-primary/10"
-                  : "border-border bg-card hover:border-primary/50"
-              }`}
+                  : "border-border bg-card hover:border-primary/50",
+              )}
             >
-              <span className={`font-mono font-bold ${t.color}`}>{t.value.toUpperCase()}</span>
-              <br />
-              <span className="text-[10px] text-muted-foreground">{t.label.split(" — ")[1]}</span>
+              <span className={cn("block font-mono font-bold", type.color)}>
+                {type.value.toUpperCase()}
+              </span>
+              <span className="text-muted-foreground">{type.hint}</span>
             </button>
           ))}
         </div>
-      </div>
+      </fieldset>
 
-      {/* Zone de drop */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragOver(true);
-        }}
-        onDragLeave={() => setIsDragOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setIsDragOver(false);
-          handleFiles(e.dataTransfer.files);
-        }}
-        className={`relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-all ${
-          isDragOver
-            ? "border-primary bg-primary/10"
-            : "border-border bg-muted/20 hover:border-primary/50"
-        } ${disabled || !licenceAccepted ? "opacity-50 cursor-not-allowed" : ""}`}
-        onClick={() =>
-          !disabled && licenceAccepted && document.getElementById("astro-file-input")?.click()
-        }
-      >
-        <input
-          id="astro-file-input"
-          type="file"
-          multiple
-          accept={ACCEPTED}
-          className="hidden"
-          disabled={disabled || !licenceAccepted}
-          onChange={(e) => handleFiles(e.target.files)}
-        />
-        <div className="text-3xl mb-3">📤</div>
-        <p className="text-sm font-medium">Déposez vos frames ici</p>
-        <p className="mt-1 text-xs text-muted-foreground">FITS, RAW photo, TIFF, PNG ou JPEG</p>
-        <Badge variant="secondary" className="mt-3 text-[10px]">
-          {frameType.toUpperCase()} pour {objectId}
-        </Badge>
-      </div>
-
-      {/* Métadonnées instrument (collapsibles) */}
-      <details className="group">
-        <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground select-none">
-          + Métadonnées instrument (optionnel — améliore la compatibilité de stacking)
+      <details>
+        <summary className="cursor-pointer text-sm text-muted-foreground select-none hover:text-foreground">
+          Matériel et réglages (facultatif)
         </summary>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="space-y-1">
-            <Label className="text-[11px]">Télescope</Label>
-            <Input
-              placeholder="Ex: SW 200/1000"
-              value={telescope}
-              onChange={(e) => setTelescope(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Taille des pixels (µm)</Label>
-            <Input
-              type="number"
-              min="0.1"
-              step="0.01"
-              placeholder="4.3"
-              value={pixelSize}
-              onChange={(e) => setPixelSize(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Caméra</Label>
-            <Input
-              placeholder="Ex: ASI294MC"
-              value={camera}
-              onChange={(e) => setCamera(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Focale (mm)</Label>
-            <Input
-              type="number"
-              placeholder="1000"
-              value={focalLength}
-              onChange={(e) => setFocalLength(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Ouverture (mm)</Label>
-            <Input
-              type="number"
-              placeholder="200"
-              value={aperture}
-              onChange={(e) => setAperture(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Pose (s)</Label>
-            <Input
-              type="number"
-              placeholder="300"
-              value={exposure}
-              onChange={(e) => setExposure(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Gain</Label>
-            <Input
-              type="number"
-              placeholder="120"
-              value={gain}
-              onChange={(e) => setGain(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Temp. capteur (°C)</Label>
-            <Input
-              type="number"
-              placeholder="-10"
-              value={temperature}
-              onChange={(e) => setTemperature(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Filtre</Label>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {TEXT_FIELDS.map(({ key, label, placeholder }) => field(key, label, placeholder, false))}
+          {NUMBER_FIELDS.map(({ key, label, placeholder }) => field(key, label, placeholder, true))}
+          <Field label="Filtre" htmlFor={`${formId}-filter`}>
             <Select value={filter} onValueChange={setFilter}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Aucun / L" />
-              </SelectTrigger>
-              <SelectContent>
-                {["L", "R", "G", "B", "Ha", "OIII", "SII", "Hbeta", "UV", "IR"].map((f) => (
-                  <SelectItem key={f} value={f}>
-                    {f}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[11px]">Binning</Label>
-            <Select value={binning} onValueChange={setBinning}>
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger id={`${formId}-filter`} className="h-9 text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {["1", "2", "3", "4"].map((b) => (
-                  <SelectItem key={b} value={b}>
-                    {b}×{b}
+                <SelectItem value={NO_FILTER}>Aucun</SelectItem>
+                {FILTERS.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </Field>
+          <Field label="Binning" htmlFor={`${formId}-binning`}>
+            <Select value={binning} onValueChange={setBinning}>
+              <SelectTrigger id={`${formId}-binning`} className="h-9 text-sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {["1", "2", "3", "4"].map((size) => (
+                  <SelectItem key={size} value={size}>
+                    {size} × {size}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         </div>
       </details>
 
       <div className="space-y-2 rounded-lg border border-border p-3">
-        <Label className="text-xs">Licence de diffusion obligatoire</Label>
+        <Label htmlFor={`${formId}-licence`}>Licence de diffusion</Label>
         <Select value={licence} onValueChange={(value) => setLicence(value as typeof licence)}>
-          <SelectTrigger className="h-8 text-xs">
+          <SelectTrigger id={`${formId}-licence`} className="h-9 text-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -281,17 +194,89 @@ export function AstroUploadZone({ objectId, onUpload, disabled }: Props) {
             <SelectItem value="CC0-1.0">CC0 1.0 — domaine public</SelectItem>
           </SelectContent>
         </Select>
-        <label className="flex items-start gap-2 text-[11px] text-muted-foreground">
+        <label className="flex items-start gap-2 text-xs text-muted-foreground">
           <input
             type="checkbox"
-            checked={licenceAccepted}
-            onChange={(event) => setLicenceAccepted(event.target.checked)}
-            className="mt-0.5"
+            checked={accepted}
+            onChange={(event) => {
+              setAccepted(event.target.checked);
+              setProblems([]);
+            }}
+            className="mt-0.5 size-4 shrink-0 accent-primary"
           />
           Je confirme détenir les droits et autoriser l’intégration des dérivés validés dans la
           mosaïque.
         </label>
       </div>
+
+      <button
+        type="button"
+        onClick={() => (accepted ? inputRef.current?.click() : setProblems([LICENCE_REQUIRED]))}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          submit(event.dataTransfer.files);
+        }}
+        className={cn(
+          "flex w-full flex-col items-center gap-1 rounded-xl border-2 border-dashed p-8 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          dragging
+            ? "border-primary bg-primary/10"
+            : "border-border bg-muted/20 hover:border-primary/50",
+        )}
+      >
+        <Upload className="mb-2 size-7 text-muted-foreground" aria-hidden="true" />
+        <span className="text-sm font-medium">
+          Choisir ou déposer vos {frameType.toUpperCase()} de {objectId}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          FITS, RAW, TIFF, PNG ou JPEG · 5 Gio par fichier
+        </span>
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept={ACCEPTED_FRAMES}
+        aria-label={`Poses de ${objectId}`}
+        tabIndex={-1}
+        className="sr-only"
+        onChange={(event) => {
+          submit(event.target.files);
+          // Permet de choisir à nouveau les mêmes fichiers.
+          event.target.value = "";
+        }}
+      />
+      {problems.length > 0 && (
+        <ul role="alert" className="space-y-1 text-sm text-destructive">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={htmlFor} className="text-xs">
+        {label}
+      </Label>
+      {children}
     </div>
   );
 }
