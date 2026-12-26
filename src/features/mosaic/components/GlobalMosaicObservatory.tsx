@@ -20,7 +20,13 @@ import {
   parseIvoaHipsPointer,
   type IvoaHipsPointer,
 } from "../domain/ivoa-hips";
-import { DEEP_FADE, LAYER_ORDER, type LayerSlot } from "../domain/layer-plan";
+import {
+  DEEP_FADE,
+  DEEP_SLOTS,
+  LAYER_ORDER,
+  type DeepSlot,
+  type LayerSlot,
+} from "../domain/layer-plan";
 import { SkyMoc } from "../domain/moc";
 import {
   ALADIN_LITE_VERSION,
@@ -39,6 +45,12 @@ import {
 } from "../lib/sky-view-controller";
 import { createStellarIdentifier, type StellarIdentifier } from "../lib/stellar-identification";
 import { drawSkyZones } from "../lib/sky-zones";
+import {
+  createSeamlessSky,
+  haloFile,
+  type DeepSource,
+  type SeamlessSky,
+} from "../seamless/seamless-sky";
 import { createSharpSky, SHARP_SKY_ORDER, type SharpSky } from "../sharpen/sharp-sky";
 import { createViewReadoutStore } from "../lib/view-readout-store";
 import { useSkyOverlays, type SkyOverlayConnection } from "../hooks/useSkyOverlays";
@@ -74,10 +86,13 @@ interface PublishedSkyLayer {
   hipsUrl: string;
 }
 
-function publicSurveySources(): Map<LayerSlot, SurveySource> {
-  const sources = new Map<LayerSlot, SurveySource>();
-  for (const { layerSlot, serviceUrl, label } of HIPS_SURVEYS) {
-    if (layerSlot && layerSlot !== "dss2") sources.set(layerSlot, { url: serviceUrl, label });
+function deepSources(): Map<DeepSlot, DeepSource> {
+  const sources = new Map<DeepSlot, DeepSource>();
+  for (const slot of DEEP_SLOTS) {
+    const survey = surveyForLayer(slot);
+    if (!survey) continue;
+    const { serviceUrl: url, label, maxOrder, provider, credit } = survey;
+    sources.set(slot, { url, label, maxOrder, credit: credit?.text ?? provider });
   }
   return sources;
 }
@@ -177,6 +192,7 @@ export function GlobalMosaicObservatory({
   const [mirrorHost, setMirrorHost] = useState<string | null>(null);
   const [layerSnapshot, setLayerSnapshot] = useState<SkyViewSnapshot>(NO_LAYERS);
   const sharpSkyRef = useRef<SharpSky | null>(null);
+  const seamlessSkyRef = useRef<SeamlessSky | null>(null);
   const [sharpened, setSharpened] = useState(false);
   const [deepImagesVisible, setDeepImagesVisible] = useState(true);
   const [skyMapVisible, setSkyMapVisible] = useState(false);
@@ -302,9 +318,12 @@ export function GlobalMosaicObservatory({
         resolveHealthyDss2Mirror(aborter.signal),
       ]);
       if (cancelled) return;
-      const sharpSky = mirror.verified ? createSharpSky(mirror.url) : null;
+      const sharpSky = mirror.verified ? createSharpSky(mirror.url, haloFile()) : null;
       sharpSkyRef.current = sharpSky;
       setSharpened(sharpSky !== null);
+      const deep = deepSources();
+      const seamlessSky = createSeamlessSky(deep);
+      seamlessSkyRef.current = seamlessSky;
       // Aladin starts on a server that has just answered: a stalled survey
       // would block its whole image queue. Our own server is the last resort.
       const initial: { slot: LayerSlot; source: SurveySource } = mirror.verified
@@ -347,7 +366,13 @@ export function GlobalMosaicObservatory({
       aladin.gotoRaDec(ALL_SKY_RA_DEG, ALL_SKY_DEC_DEG);
       aladinRef.current = aladin;
       const controller = createSkyViewController(api, aladin, {
-        surveys: publicSurveySources(),
+        // As published when this browser cannot blend them.
+        surveys: new Map(
+          [...deep].map(([slot, { url, label }]) => [
+            slot,
+            { url: seamlessSky?.urls.get(slot) ?? url, label },
+          ]),
+        ),
         initial,
         loadDeepSky,
         onChange: setLayerSnapshot,
@@ -435,6 +460,9 @@ export function GlobalMosaicObservatory({
       sharpSkyRef.current = null;
       const aladin = aladinRef.current;
       aladinRef.current = null;
+      // The last one to intercept the requests must be the first to stop.
+      seamlessSkyRef.current?.dispose();
+      seamlessSkyRef.current = null;
       sharpSky?.dispose();
       if (!aladin) return;
       aladin.off("objectClicked");

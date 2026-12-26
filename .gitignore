@@ -44,3 +44,7 @@ htmlcov/
 # Codex/Superpowers isolated workspaces
 .worktrees/
 .superpowers/
+
+# Local Supabase
+supabase/.temp/
+supabase/.branches/

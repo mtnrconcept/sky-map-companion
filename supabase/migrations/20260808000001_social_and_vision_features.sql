@@ -94,14 +94,6 @@ GRANT ALL ON public.posts TO service_role;
 
 ALTER TABLE public.posts ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "anyone_view_public_posts" ON public.posts FOR SELECT USING (
-  visibility = 'public' OR 
-  (auth.uid() = user_id) OR
-  (visibility = 'followers' AND EXISTS (
-    SELECT 1 FROM public.follows WHERE follower_id = auth.uid() AND following_id = user_id
-  ))
-);
-
 CREATE POLICY "users_insert_own_posts" ON public.posts FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
 CREATE POLICY "users_update_own_posts" ON public.posts FOR UPDATE TO authenticated USING (auth.uid() = user_id);
 CREATE POLICY "users_delete_own_posts" ON public.posts FOR DELETE TO authenticated USING (auth.uid() = user_id);
@@ -161,6 +153,15 @@ CREATE TABLE public.follows (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (follower_id, following_id),
   CHECK (follower_id != following_id)
+);
+
+-- Les publications réservées aux abonnés dépendent de la table ci-dessus.
+CREATE POLICY "anyone_view_public_posts" ON public.posts FOR SELECT USING (
+  visibility = 'public' OR 
+  (auth.uid() = user_id) OR
+  (visibility = 'followers' AND EXISTS (
+    SELECT 1 FROM public.follows WHERE follower_id = auth.uid() AND following_id = user_id
+  ))
 );
 
 CREATE INDEX idx_follows_follower ON public.follows(follower_id);

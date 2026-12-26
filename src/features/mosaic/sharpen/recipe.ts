@@ -39,6 +39,8 @@ export interface Plate {
   blurred: Float32Array;
   /** 1 where Pan-STARRS is unusable. */
   defects: Float32Array;
+  /** Tones of the nebula seen by Pan-STARRS, only where they are needed. */
+  tone?: { base: Float32Array; fine: Float32Array };
 }
 
 const clamp01 = (value: number) => (value < 0 ? 0 : value > 1 ? 1 : value);
@@ -82,7 +84,34 @@ function isDefect([red, green, blue]: Planes, i: number): boolean {
   return high < 2 || (high > 235 && Math.min(red[i]!, green[i]!, blue[i]!) < 20);
 }
 
-export function preparePlate(published: Planes, panStarrs: Planes): Plate {
+/** Brightness of Pan-STARRS from 0 to 1, without its green defects. */
+function reliefLight([red, green, blue]: Planes): Float32Array {
+  const result = new Float32Array(red.length);
+  for (let i = 0; i < result.length; i += 1) {
+    const sum = red[i]! + Math.min(green[i]!, Math.max(red[i]!, blue[i]!)) + blue[i]!;
+    // Its black patches are mostly a sky level subtracted twice: never quite black.
+    result[i] = Math.hypot(Math.asinh(sum / 90) / Math.asinh(255 / 30), 0.3);
+  }
+  return result;
+}
+
+/** Colours of the nebulae of DSS2, from the darkest to the brightest. */
+const NEBULA_TONES = [
+  [14, 13, 16],
+  [66, 60, 64],
+  [136, 117, 110],
+  [205, 180, 158],
+  [255, 240, 224],
+] as const;
+
+function nebulaColour(tone: number, channel: 0 | 1 | 2): number {
+  const position = clamp01(tone) * (NEBULA_TONES.length - 1);
+  const below = Math.min(NEBULA_TONES.length - 2, Math.floor(position));
+  const low = NEBULA_TONES[below]![channel];
+  return low + (NEBULA_TONES[below + 1]![channel] - low) * (position - below);
+}
+
+export function preparePlate(published: Planes, panStarrs: Planes, withTone = false): Plate {
   const size = PLATE_SIZE;
   const dss2 = move(published, alignmentOf(published, panStarrs));
   const light = luminance(panStarrs);
@@ -138,7 +167,19 @@ export function preparePlate(published: Planes, panStarrs: Planes): Plate {
     return sky;
   });
 
+  let tone: Plate["tone"];
+  if (withTone) {
+    const relief = reliefLight(panStarrs);
+    const fineRelief = gaussian(relief, size, 2.5);
+    const base = gaussian(relief, size, 10);
+    for (let i = 0; i < base.length; i += 1) {
+      base[i] = 0.2 + 0.34 * base[i]! + 0.24 * fineRelief[i]!;
+    }
+    tone = { base, fine: fineRelief };
+  }
+
   return {
+    ...(tone ? { tone } : {}),
     original: dss2,
     starless,
     level,
@@ -210,6 +251,8 @@ export function sharpenTile(
   plate: Pick<Plate, "original"> & Partial<Plate>,
   panStarrs: Planes | null,
   { levels, row, column }: TilePosition,
+  /** Share of each pixel given to the relief of Pan-STARRS, where DSS2 is burnt out. */
+  halo: Float32Array | null = null,
 ): Uint8ClampedArray<ArrayBuffer> {
   const size = TILE_SIZE;
   const zoom = 1 << levels;
@@ -275,6 +318,10 @@ export function sharpenTile(
   }
   const presence = gaussian(visible, size, 0.25 * zoom);
   const relief = gaussian(detailLight, size, 0.5 * zoom);
+  const nebula =
+    halo && plate.tone
+      ? { base: cut(plate.tone.base), fine: cut(plate.tone.fine), light: reliefLight(detail) }
+      : null;
 
   for (let i = 0; i < size * size; i += 1) {
     const sigma = noiseHere[i]! * noiseGain;
@@ -314,7 +361,12 @@ export function sharpenTile(
       const sharp = base * contrast + warm[c]! * strength * (1 - Math.min(255, base) / 330);
       const kept = original[c]![i]!;
       const mixed = kept + (sharp - kept) * usable;
-      pixels[4 * i + c] = mixed + Math.max(0, kept - mixed) * core;
+      const shown = mixed + Math.max(0, kept - mixed) * core;
+      if (nebula && halo && halo[i]! > 0) {
+        const tone = nebula.base[i]! + 0.35 * (nebula.light[i]! - nebula.fine[i]!);
+        const colour = nebulaColour(tone, c as 0 | 1 | 2);
+        pixels[4 * i + c] = shown + (colour - shown) * halo[i]!;
+      } else pixels[4 * i + c] = shown;
     }
     pixels[4 * i + 3] = 255;
   }

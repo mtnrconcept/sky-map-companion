@@ -1,3 +1,6 @@
+import { parseBlendFile, unzip, type Halo } from "../seamless/blend-file";
+import { alphaOver } from "../seamless/blend";
+import { MESH, tileMesh } from "../seamless/frame";
 import { enlarge } from "./filters";
 import {
   alignmentOf,
@@ -21,6 +24,8 @@ export type TileRing = readonly (Blob | null)[];
 export type SharpenRequest =
   | { kind: "plate"; plate: number; dss2: TileRing; panStarrs: TileRing | null }
   | { kind: "forget"; plate: number }
+  /** Where Pan-STARRS replaces a burnt DSS2, see scripts/deep-sky. */
+  | { kind: "halos"; content: ArrayBuffer }
   /** A published DSS2 tile to move to its exact place, without sharpening. */
   | { kind: "align"; id: number; dss2: Blob; panStarrs: Blob }
   | {
@@ -28,6 +33,8 @@ export type SharpenRequest =
       id: number;
       plate: number;
       position: TilePosition;
+      order: number;
+      index: number;
       detail: Blob | null;
       /** The detail is the parent tile: only this quarter of it is used. */
       quarter: { row: number; column: number } | null;
@@ -88,12 +95,36 @@ async function readRing(ring: TileRing): Promise<Planes> {
   return planes;
 }
 
+let halos: Promise<readonly Halo[]> = Promise.resolve([]);
+
+/** Share of the relief of Pan-STARRS in every pixel, or null outside the halos. */
+async function haloOver(order: number, index: number, size: number): Promise<Float32Array | null> {
+  let strongest: Float32Array | null = null;
+  const known = await halos;
+  if (known.length === 0) return null;
+  const mesh = tileMesh(order, index);
+  for (const halo of known) {
+    const alpha = alphaOver(halo, mesh, size)?.alpha;
+    if (!alpha) continue;
+    strongest = strongest ? strongest.map((value, i) => Math.max(value, alpha[i]!)) : alpha;
+  }
+  return strongest;
+}
+
 type AnyPlate = Pick<Plate, "original"> & Partial<Plate>;
+/** Plates are the published tiles of DSS2. */
+const PLATE_ORDER = 9;
 const plates = new Map<number, Promise<AnyPlate>>();
 
-async function buildPlate(dss2: TileRing, panStarrs: TileRing | null): Promise<AnyPlate> {
+async function buildPlate(
+  plate: number,
+  dss2: TileRing,
+  panStarrs: TileRing | null,
+): Promise<AnyPlate> {
   const original = await readRing(dss2);
-  return panStarrs ? preparePlate(original, await readRing(panStarrs)) : { original };
+  if (!panStarrs) return { original };
+  const inHalo = (await haloOver(PLATE_ORDER, plate, MESH)) !== null;
+  return preparePlate(original, await readRing(panStarrs), inHalo);
 }
 
 async function buildTile(request: Extract<SharpenRequest, { kind: "tile" }>): Promise<Blob> {
@@ -106,7 +137,8 @@ async function buildTile(request: Extract<SharpenRequest, { kind: "tile" }>): Pr
     const part = (plane: Float32Array) => enlarge(plane, TILE_SIZE, origin, 2, TILE_SIZE, false);
     detail = [part(detail[0]), part(detail[1]), part(detail[2])];
   }
-  const pixels = sharpenTile(plate, detail, request.position);
+  const halo = plate.tone ? await haloOver(request.order, request.index, TILE_SIZE) : null;
+  const pixels = sharpenTile(plate, detail, request.position, halo);
   // Transparent where a tile is missing; Safari answers with PNG instead.
   return encode(pixels, "image/webp");
 }
@@ -137,8 +169,13 @@ self.onmessage = ({ data }: MessageEvent<SharpenRequest>) => {
     plates.delete(data.plate);
     return;
   }
+  if (data.kind === "halos") {
+    halos = unzip(data.content).then((content) => parseBlendFile(content).halos);
+    halos = halos.catch(() => []);
+    return;
+  }
   if (data.kind === "plate") {
-    const plate = buildPlate(data.dss2, data.panStarrs);
+    const plate = buildPlate(data.plate, data.dss2, data.panStarrs);
     // The failure is reported by the tiles that need this plate.
     plate.catch(() => undefined);
     plates.set(data.plate, plate);
