@@ -56,6 +56,7 @@ describe("sky coverage maps", () => {
     expect(missing.coverageOf({ order: 3, index: 5 })).toBe("none");
     expect(missing.complement().toCells(11)).toEqual(moc.toCells(11));
     expect(SkyMoc.fromCells([]).isEmpty).toBe(true);
+    expect(SkyMoc.union([moc, missing]).skyFraction).toBe(1);
     expect(SkyMoc.fromCells([]).complement().skyFraction).toBe(1);
   });
 

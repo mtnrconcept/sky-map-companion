@@ -170,10 +170,15 @@ export function createImageLayerStack<Slot extends string>(
       attached.set(spec.slot, entry);
       const deadline = Date.now() + STARTUP_TIMEOUT_MS;
       const inspect = () => {
-        if (disposed || attached.get(spec.slot) !== entry) return;
+        if (disposed) return;
         const layer = aladin.getOverlayImageLayer(name);
         if (!layer && Date.now() < deadline) {
           setTimeout(inspect, STARTUP_POLL_MS);
+          return;
+        }
+        if (attached.get(spec.slot) !== entry) {
+          // No longer wanted, but it could not be removed before it existed.
+          aladin.removeImageLayer(name);
           return;
         }
         // When its first layer fails, Aladin silently puts opaque DSS2 under

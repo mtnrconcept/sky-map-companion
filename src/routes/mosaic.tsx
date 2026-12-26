@@ -13,7 +13,7 @@ export const Route = createFileRoute("/mosaic")({
       {
         name: "description",
         content:
-          "Explorez toute la sphère céleste : photos Sky Map sur les cellules déjà publiées, relevés publics alentour et navigation continue par pan et zoom.",
+          "Explorez toute la sphère céleste, puis zoomez : les images ultra-détaillées de Webb, Hubble et Euclid apparaissent là où elles existent.",
       },
     ],
   }),
@@ -27,7 +27,7 @@ function MosaicPage() {
     <main className="min-h-[100dvh] bg-background pb-24">
       <PageHeader
         title="Mosaïque de l’univers"
-        subtitle="Une carte tout-ciel continue : les photos Sky Map par-dessus les grands relevés publics"
+        subtitle="Tout le ciel, et les images de Webb, Hubble et Euclid au zoom le plus fort"
       />
       <div className="mx-auto max-w-7xl space-y-5 px-4 pt-6">
         <div className="grid gap-3 md:grid-cols-4">
@@ -61,7 +61,7 @@ function MosaicPage() {
             <p className="mb-4 text-xs text-muted-foreground">
               Ce panneau charge directement des surveys HiPS publics comme Pan-STARRS, Euclid,
               2MASS, AllWISE ou GALEX. Il sert de référence de comparaison et ne remplace pas la
-              mosaïque Sky Map affichée au-dessus.
+              carte affichée au-dessus.
             </p>
             {comparisonInitialized && <MosaicObservatory />}
           </div>

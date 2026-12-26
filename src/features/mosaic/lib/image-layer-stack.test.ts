@@ -180,6 +180,17 @@ describe("image layer stack", () => {
     expect(shown()).toEqual([]);
   });
 
+  it("removes the first layer even when it is unwanted before it has loaded", async () => {
+    const { stack, boot, shown, paint } = setup();
+    stack.adopt(spec("own"));
+    stack.set([spec("wide")]);
+    await vi.advanceTimersByTimeAsync(50);
+    boot("https://sky.example/own");
+    await vi.advanceTimersByTimeAsync(500);
+    await paint("wide");
+    expect(shown()).toEqual(["wide@1"]);
+  });
+
   it("still orders the other layers when the first one never loads", async () => {
     const { stack, shown, onError, paint } = setup();
     stack.adopt(spec("own"));

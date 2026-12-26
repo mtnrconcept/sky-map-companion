@@ -26,6 +26,8 @@ export interface HipsSurvey {
   /** Place of this survey in the federated map; absent for comparison-only surveys. */
   layerSlot?: LayerSlot;
   description: string;
+  /** Credit line required by the rights holders, shown with the image. */
+  credit?: { text: string; url: string };
 }
 
 export const HIPS_SURVEYS: readonly HipsSurvey[] = [
@@ -63,9 +65,100 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     maxOrder: 13,
     coverage: "targeted",
     referenceRole: "deep",
-    layerSlot: "euclid",
-    description:
-      "Couverture Euclid Q1 profonde, activée uniquement à l'intérieur de son empreinte réelle.",
+    description: "Première version des couleurs Euclid Q1, réservée à la comparaison.",
+  },
+  {
+    id: "CDS/P/Euclid/Q1/color-azulero",
+    serviceUrl: "https://alasky.cds.unistra.fr/Euclid/Q1/CDS_P_Euclid_Q1_color-azulero",
+    label: "Euclid Q1",
+    provider: "CDS / Euclid",
+    waveband: "VIS + NISP",
+    maxOrder: 13,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "euclid-q1",
+    description: "Champs profonds d'Euclid, étoiles et galaxies à 0,1″.",
+    credit: {
+      text: "ESA/Euclid/Euclid Consortium/NASA (CC BY-NC 3.0 IGO)",
+      url: "https://www.cosmos.esa.int/web/euclid/q1-data-credits",
+    },
+  },
+  {
+    id: "ESAC/P/EUC/COLOUR_HANNA",
+    serviceUrl: "https://esdchips.esac.esa.int/Euclid/DR1/COLOUR_WIDE",
+    label: "Euclid DR1",
+    provider: "ESA / Euclid",
+    waveband: "VIS + NISP",
+    maxOrder: 12,
+    coverage: "wide",
+    referenceRole: "deep",
+    layerSlot: "euclid-dr1",
+    description: "Grand relevé spatial d'Euclid, environ 5 % du ciel.",
+    credit: {
+      text: "ESA/Euclid/Euclid Consortium/NASA, image H. Golawska",
+      url: "https://www.cosmos.esa.int/web/euclid",
+    },
+  },
+  {
+    id: "CDS/P/Euclid/ERO/color",
+    serviceUrl: "https://alasky.cds.unistra.fr/Euclid/ERO/CDS_P_Euclid_ERO_color",
+    label: "Euclid, premières images",
+    provider: "CDS / Euclid",
+    waveband: "VIS + NISP",
+    maxOrder: 12,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "euclid-ero",
+    description: "Nébuleuses, amas et galaxies proches photographiés au lancement d'Euclid.",
+    credit: {
+      text: "ESA/Euclid/Euclid Consortium/NASA",
+      url: "https://www.cosmos.esa.int/web/euclid/ero-credits",
+    },
+  },
+  {
+    id: "CDS/P/HST/EPO",
+    serviceUrl: "https://alasky.cds.unistra.fr/HST-outreach/CDS_P_HST_EPO",
+    label: "Hubble, images publiques",
+    provider: "CDS / ESA Hubble",
+    waveband: "Optique + proche infrarouge",
+    maxOrder: 14,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "hubble",
+    description: "Images Hubble en couleur ; seules celles bien placées sont affichées.",
+    credit: { text: "NASA, ESA et STScI (ESA/Hubble)", url: "https://esahubble.org/copyright/" },
+  },
+  {
+    id: "CDS/P/COSMOS-Web/DR1/NIRCam/color",
+    serviceUrl: "https://alasky.cds.unistra.fr/COSMOS-Web/CDS_P_COSMOS-Web_DR1_NIRCam_color",
+    label: "Webb, champ COSMOS-Web",
+    provider: "CDS / COSMOS-Web",
+    waveband: "Proche infrarouge",
+    maxOrder: 14,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "cosmos-web",
+    description: "Plus grand champ profond du télescope James-Webb.",
+    credit: {
+      text: "COSMOS-Web, Casey et al. 2023 (NASA, ESA, CSA)",
+      url: "https://ui.adsabs.harvard.edu/abs/2023ApJ...954...31C/abstract",
+    },
+  },
+  {
+    id: "CDS/P/JWST/EPO",
+    serviceUrl: "https://alasky.cds.unistra.fr/JWST-outreach/CDS_P_JWST_EPO",
+    label: "Webb, images publiques",
+    provider: "CDS / ESA Webb",
+    waveband: "Infrarouge",
+    maxOrder: 14,
+    coverage: "targeted",
+    referenceRole: "deep",
+    layerSlot: "webb",
+    description: "Images James-Webb en couleur ; seules celles bien placées sont affichées.",
+    credit: {
+      text: "NASA, ESA, CSA et STScI (ESA/Webb)",
+      url: "https://esawebb.org/copyright/",
+    },
   },
   {
     id: "CDS/P/HST/color",
@@ -90,6 +183,10 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     layerSlot: "phat",
     description:
       "Relevé PHAT ultra-détaillé de M31, superposé à l'intérieur de son empreinte réelle.",
+    credit: {
+      text: "Équipe PHAT (NASA, ESA, STScI)",
+      url: "https://archive.stsci.edu/hlsp/phat",
+    },
   },
   {
     id: "CDS/P/DSS2/color",
