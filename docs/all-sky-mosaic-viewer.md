@@ -98,6 +98,13 @@ Un nouveau relevé s'ajoute dans `DEEP_SURVEYS` (outil), `HIPS_SURVEYS` et `DEEP
 - Cellule non couverte : 404, donc transparente.
 - `Norder3/Allsky.webp` : 404 volontaire. L'aperçu stocké est peint en rouge opaque et masquerait le fond ; Aladin charge à la place quelques tuiles d'ordre bas.
 
+## Attribution d'une zone
+
+- Un clic choisit la cellule HEALPix sous le curseur, à l'ordre du zoom : N9 sous 7,5° de champ, N8 sous 15°, N7 sous 30°, N6 sous 60°. Au-delà, la carte demande de zoomer. La règle est dans `domain/cell-selection.ts`.
+- `/api/mosaic/cells` donne le détenteur de cette cellule précise, à cet ordre. Une même région peut donc être attribuée en « Découverte » et libre en « Haute définition ».
+- `ARCHIVE_CELLS_RECLAIMABLE` doit passer à `true` avec la migration `*_fair_mosaic_rewards.sql` : une cellule d'archive devient alors « encore à gagner ». Un test échoue tant que les deux ne concordent pas.
+- `/astrostack?order=…&cell=…` reçoit la zone. L'objet du catalogue n'est présélectionné que s'il recouvre la cellule, car chaque dépôt entre dans l'empilement de son objet.
+
 ## Catalogues locaux
 
 - `stars.json` : positions Hipparcos-2 (VizieR I/311) portées à l'époque 2012,5, celle des images Pan-STARRS ; deux étoiles doubles viennent du Bright Star Catalogue (V/50).

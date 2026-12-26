@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
+import { selectionFromClick, type MapSelection } from "../domain/cell-selection";
 import {
   GLOBAL_MOSAIC_HIPS_URL,
   GLOBAL_MOSAIC_MAX_ORDER,
@@ -33,6 +34,7 @@ import {
   releaseAladin,
   type AladinInstance,
 } from "../lib/aladin-lite";
+import { drawCellOutline } from "../lib/cell-outline";
 import { loadDeepSky } from "../lib/deep-sky";
 import { resolveHealthyDss2Mirror } from "../lib/hips-health";
 import { loadPublishedCoverage } from "../lib/hips-moc";
@@ -52,6 +54,7 @@ import {
 import { createSharpSky, SHARP_SKY_ORDER, type SharpSky } from "../sharpen/sharp-sky";
 import { createViewReadoutStore } from "../lib/view-readout-store";
 import { useSkyOverlays, type SkyOverlayConnection } from "../hooks/useSkyOverlays";
+import { SelectedCellCard } from "./SelectedCellCard";
 import { SkyOverlayPanel } from "./SkyOverlayPanel";
 import { ViewReadout } from "./ViewReadout";
 
@@ -147,7 +150,16 @@ async function fetchPublishedSkyLayer(
   };
 }
 
-export function GlobalMosaicObservatory() {
+export function GlobalMosaicObservatory({
+  selection,
+  onSelectionChange,
+}: {
+  selection: MapSelection | null;
+  onSelectionChange: (selection: MapSelection | null) => void;
+}) {
+  const selectedCell = selection?.kind === "cell" ? selection.cell : null;
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const aladinRef = useRef<AladinInstance | null>(null);
   const controllerRef = useRef<ReturnType<typeof createSkyViewController> | null>(null);
@@ -259,6 +271,11 @@ export function GlobalMosaicObservatory() {
       cancelled = true;
     };
   }, [zones]);
+
+  useEffect(() => {
+    if (!overlayConnection || !selectedCell) return;
+    return drawCellOutline(overlayConnection.api, overlayConnection.aladin, selectedCell);
+  }, [overlayConnection, selectedCell]);
 
   useEffect(() => {
     let cancelled = false;
@@ -393,7 +410,11 @@ export function GlobalMosaicObservatory() {
           identifier.cancel();
         }
       });
-      aladin.on("click", ({ ra, dec }) => {
+      aladin.on("click", (click) => {
+        const selected = selectionFromClick(click, aladin.getFov()[0]);
+        if (!selected) return;
+        onSelectionChangeRef.current(selected);
+        const { ra, dec } = click;
         if (clickTimer !== null) window.clearTimeout(clickTimer);
         clickTimer = window.setTimeout(() => {
           clickTimer = null;
@@ -597,6 +618,9 @@ export function GlobalMosaicObservatory() {
               className="h-[72vh] min-h-[360px] w-full bg-slate-950 sm:min-h-[520px]"
               aria-label="Mosaïque céleste fédérée haute définition Sky Map"
             />
+            {selection && (
+              <SelectedCellCard selection={selection} onClose={() => onSelectionChange(null)} />
+            )}
             {(loading || error) && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/95 px-6 text-center">
                 <p className="text-sm font-medium text-white" role={error ? "alert" : "status"}>
@@ -660,9 +684,13 @@ export function GlobalMosaicObservatory() {
         </div>
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm">Identifier un objet</CardTitle>
+            <CardTitle className="text-sm">Cliquer sur la carte</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-xs text-muted-foreground">
+            <p>
+              Sous 60° de champ, un clic choisit la zone située dessous : son pionnier, ou les XP
+              qu'elle rapporte encore. Plus vous zoomez, plus la zone est fine.
+            </p>
             <p>
               Cliquez sur un repère pour consulter son catalogue et ses coordonnées. Les étoiles
               brillantes et les objets du ciel profond restent accessibles sans service distant.
