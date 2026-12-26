@@ -111,7 +111,11 @@ export interface AladinInstance {
   off(event: string): void;
   on(event: "positionChanged", callback: (position: AladinPosition) => void): void;
   on(event: "zoomChanged", callback: (fov: number) => void): void;
-  on(event: "click", callback: (position: { ra: number; dec: number }) => void): void;
+  /** Also fired when a pan ends, with isDragging set. */
+  on(
+    event: "click",
+    callback: (position: { ra: number; dec: number; isDragging?: boolean }) => void,
+  ): void;
   on(event: "objectClicked", callback: (object: unknown) => void): void;
   setBaseImageLayer(survey: string | AladinImageSurvey): AladinImageSurvey;
   setOverlayImageLayer(survey: string | AladinImageSurvey, layerName: string): AladinImageSurvey;
