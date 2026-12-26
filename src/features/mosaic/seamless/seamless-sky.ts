@@ -22,7 +22,7 @@ import type { PublishedTile, SeamlessReply, SeamlessRequest } from "./seamless.w
  */
 const ROOT_PATH = "/api/mosaic/deep";
 /** Coarser tiles would only be seen before the images begin to appear. */
-const FIRST_ORDER = 9;
+const FIRST_ORDER = 7;
 const MAX_WORKERS = 3;
 /** Finished tiles, about 100 KB each. */
 const KEPT_TILES = 120;
