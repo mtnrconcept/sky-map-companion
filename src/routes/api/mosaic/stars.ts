@@ -4,13 +4,11 @@ import {
   buildGaiaViewportQueries,
   buildNearestGaiaQuery,
   mergeGaiaStars,
-  parseGaiaTapResponse,
   validateGaiaViewport,
   type GaiaStar,
 } from "@/features/mosaic/domain/gaia-stars";
+import { createGaiaCatalog } from "@/features/mosaic/server/gaia-catalog.server";
 
-const GAIA_TAP_URL = "https://gaia.ari.uni-heidelberg.de/tap/sync";
-const GAIA_TIMEOUT_MS = 9_000;
 const CACHE_HEADER = "public, max-age=30, s-maxage=150, stale-while-revalidate=300";
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -27,23 +25,7 @@ function apiResponse(body: unknown, status = 200): Response {
   });
 }
 
-async function fetchGaia(query: string): Promise<GaiaStar[]> {
-  const response = await fetch(GAIA_TAP_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      REQUEST: "doQuery",
-      LANG: "ADQL",
-      FORMAT: "json",
-      QUERY: query,
-    }),
-    signal: AbortSignal.timeout(GAIA_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`Gaia TAP HTTP ${response.status}`);
-  const text = await response.text();
-  if (text.length > 300_000) throw new Error("Réponse Gaia trop volumineuse");
-  return parseGaiaTapResponse(JSON.parse(text));
-}
+const askGaia = createGaiaCatalog();
 
 export const Route = createFileRoute("/api/mosaic/stars")({
   server: {
@@ -59,10 +41,11 @@ export const Route = createFileRoute("/api/mosaic/stars")({
             return apiResponse({ error: "Rayon de sélection invalide." }, 400);
           }
           try {
-            const nearby = await fetchGaia(
-              buildNearestGaiaQuery(viewport.ra, viewport.dec, radius),
-            );
-            const candidate = nearby
+            const [nearby] = await askGaia((source) => [
+              buildNearestGaiaQuery(viewport.ra, viewport.dec, radius, source),
+            ]);
+            if (nearby?.status !== "fulfilled") throw new Error("Gaia indisponible");
+            const candidate = nearby.value
               .map((star) => ({ star, distance: angularDistanceDegrees(star, viewport) }))
               .sort((a, b) => a.distance - b.distance)[0];
             return apiResponse({
@@ -76,8 +59,9 @@ export const Route = createFileRoute("/api/mosaic/stars")({
 
         if (params.has("mode")) return apiResponse({ error: "Mode invalide." }, 400);
 
-        const queries = buildGaiaViewportQueries(viewport.ra, viewport.dec, viewport.fov);
-        const results = await Promise.allSettled(queries.map(fetchGaia));
+        const results = await askGaia((source) =>
+          buildGaiaViewportQueries(viewport.ra, viewport.dec, viewport.fov, source),
+        );
         const successful = results.filter(
           (item): item is PromiseFulfilledResult<GaiaStar[]> => item.status === "fulfilled",
         );
@@ -86,7 +70,7 @@ export const Route = createFileRoute("/api/mosaic/stars")({
         }
         return apiResponse({
           stars: mergeGaiaStars(successful.map((item) => item.value)),
-          partial: successful.length !== queries.length,
+          partial: successful.length !== results.length,
           catalog: "Gaia DR3",
         });
       },
