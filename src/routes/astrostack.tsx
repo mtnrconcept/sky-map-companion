@@ -1,16 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/AppNav";
 import { AstroObjectList } from "@/components/AstroObjectList";
 import { AstroObjectMaster } from "@/components/AstroObjectMaster";
 import { AstroUploadZone } from "@/components/AstroUploadZone";
 import { AstroUploadQueue } from "@/components/AstroUploadQueue";
+import { AstroZoneCard } from "@/components/AstroZoneCard";
+import {
+  cellFromSearch,
+  searchForCell,
+  type CellSearch,
+} from "@/features/mosaic/domain/cell-selection";
 import { useAstroStack } from "@/hooks/useAstroStack";
+import { useZoneObjects } from "@/hooks/useZoneObjects";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/astrostack")({
+  validateSearch: (search: Record<string, unknown>): CellSearch =>
+    searchForCell(cellFromSearch(search)),
   head: () => ({
     meta: [
       { title: "AstroStack Global — Moteur de fusion astrophotographique" },
@@ -70,7 +79,18 @@ function AstroStackPage() {
     refresh,
   } = useAstroStack();
 
-  const [activeTab, setActiveTab] = useState<"master" | "upload" | "queue">("master");
+  const search = Route.useSearch();
+  const zone = useMemo(() => cellFromSearch(search), [search]);
+  const zoneObjects = useZoneObjects(zone);
+  const [activeTab, setActiveTab] = useState<"master" | "upload" | "queue">(
+    zone ? "upload" : "master",
+  );
+
+  const nearest = zoneObjects.objects?.[0];
+  const zoneObject = nearest?.inZone ? nearest.object : null;
+  useEffect(() => {
+    if (zoneObject) selectObject(zoneObject);
+  }, [zoneObject, selectObject]);
 
   return (
     <main className="min-h-[100dvh] bg-background pb-24">
@@ -96,6 +116,14 @@ function AstroStackPage() {
             </div>
           </div>
         </div>
+
+        {zone && (
+          <AstroZoneCard
+            cell={zone}
+            objects={zoneObjects.objects}
+            objectsFailed={zoneObjects.isError}
+          />
+        )}
 
         {/* Stats globales */}
         <GlobalStats objects={objects} />

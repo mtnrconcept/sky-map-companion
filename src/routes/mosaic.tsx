@@ -3,6 +3,12 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { PageHeader } from "@/components/AppNav";
 import { GlobalMosaicObservatory } from "@/features/mosaic/components/GlobalMosaicObservatory";
 import { MosaicObservatory } from "@/features/mosaic/components/MosaicObservatory";
+import {
+  DETAIL_LEVELS,
+  searchForCell,
+  type MapSelection,
+} from "@/features/mosaic/domain/cell-selection";
+import { SKY_ORDERS, XP_PER_ORDER } from "@/features/mosaic/domain/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -22,6 +28,8 @@ export const Route = createFileRoute("/mosaic")({
 
 function MosaicPage() {
   const [comparisonInitialized, setComparisonInitialized] = useState(false);
+  const [selection, setSelection] = useState<MapSelection | null>(null);
+  const selectedCell = selection?.kind === "cell" ? selection.cell : null;
 
   return (
     <main className="min-h-[100dvh] bg-background pb-24">
@@ -31,22 +39,23 @@ function MosaicPage() {
       />
       <div className="mx-auto max-w-7xl space-y-5 px-4 pt-6">
         <div className="grid gap-3 md:grid-cols-4">
-          {[
-            ["Découverte", "55′ · ≤12″/px · 2 XP"],
-            ["Grand champ", "27′ · ≤6″/px · 5 XP"],
-            ["Détaillé", "14′ · ≤3″/px · 10 XP"],
-            ["Haute définition", "7′ · ≤1,5″/px · 20 XP"],
-          ].map(([label, value]) => (
-            <Card key={label}>
-              <CardContent className="p-3">
-                <p className="text-sm font-semibold">{label}</p>
-                <p className="text-xs text-muted-foreground">{value}</p>
-              </CardContent>
-            </Card>
-          ))}
+          {SKY_ORDERS.map((order) => {
+            const { label, cellSizeArcmin, maxPixelScaleArcsec } = DETAIL_LEVELS[order];
+            return (
+              <Card key={order}>
+                <CardContent className="p-3">
+                  <p className="text-sm font-semibold">{label}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {cellSizeArcmin}′ · ≤{maxPixelScaleArcsec.toLocaleString("fr-CH")}″/px ·{" "}
+                    {XP_PER_ORDER[order]} XP
+                  </p>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
 
-        <GlobalMosaicObservatory />
+        <GlobalMosaicObservatory selection={selection} onSelectionChange={setSelection} />
 
         <details
           className="rounded-xl border border-border bg-card/40"
@@ -71,13 +80,15 @@ function MosaicPage() {
           <div>
             <p className="font-semibold">Une zone reste à observer ?</p>
             <p className="text-xs text-muted-foreground">
-              Affichez « Zones à observer » pour les voir en rouge, puis déposez un RAW : après
-              astrométrie et qualification scientifique, une contribution retenue peut devenir une
-              vraie tuile photographique.
+              Affichez « Zones à observer » pour les voir en rouge, cliquez sur l’une d’elles, puis
+              déposez un RAW : après astrométrie et qualification scientifique, une contribution
+              retenue peut devenir une vraie tuile photographique.
             </p>
           </div>
           <Button asChild>
-            <Link to="/astrostack">Contribuer à la mosaïque</Link>
+            <Link to="/astrostack" search={searchForCell(selectedCell)}>
+              {selectedCell ? "Contribuer à la zone choisie" : "Contribuer à la mosaïque"}
+            </Link>
           </Button>
         </div>
       </div>
