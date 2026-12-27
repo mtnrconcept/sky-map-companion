@@ -69,8 +69,11 @@ export interface FadeRange {
 }
 /** From the finest published DSS2 pixel to the first sharpened one. */
 export const SHARP_FADE: FadeRange = { from: 0.8, to: 0.4 };
-/** Fully visible once a screen pixel equals a pixel of the sharpened DSS2. */
-export const DEEP_FADE: FadeRange = { from: 0.6, to: 0.2 };
+/**
+ * Fully visible while a whole picture still fits on the screen: nine out of ten
+ * are less than twelve arcminutes wide.
+ */
+export const DEEP_FADE: FadeRange = { from: 2.4, to: 0.8 };
 export const REFINEMENT_FADE: FadeRange = { from: 6, to: 3 };
 
 const FADES: ReadonlyMap<LayerSlot, FadeRange> = new Map<LayerSlot, FadeRange>([
@@ -169,5 +172,5 @@ export function planLayers(input: LayerPlanInput): LayerPlan {
 
 /** Loaded slightly before the zoom level at which deep images appear. */
 export function deepSkyNeeded(view: SkyView): boolean {
-  return view.pixelScaleArcsec <= DEEP_FADE.from * 8;
+  return view.pixelScaleArcsec <= DEEP_FADE.from * 4;
 }

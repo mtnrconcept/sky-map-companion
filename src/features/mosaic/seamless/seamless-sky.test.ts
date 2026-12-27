@@ -79,7 +79,7 @@ describe("deep images without edges", () => {
   it("describes one transparent survey as deep as the finest image", async () => {
     const properties = await (await get("properties")).text();
     expect(properties).toMatch(/hips_order = 14\n/);
-    expect(properties).toMatch(/hips_order_min = 9\n/);
+    expect(properties).toMatch(/hips_order_min = 7\n/);
     expect(properties).toMatch(/hips_tile_format = webp/);
     expect(properties).toMatch(/obs_copyright = PHAT ; ESA \(CC BY 4\.0\)\n/);
   });

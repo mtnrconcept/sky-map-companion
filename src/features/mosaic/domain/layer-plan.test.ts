@@ -89,11 +89,11 @@ describe("layers on screen", () => {
   it("adds the deep images only where they exist and from the zoom where they fade in", () => {
     const coverage = new Map<LayerSlot, SkyMoc>([["space", footprintAt(150, 2, 0.02)]]);
     expect(plan(viewAt(150, 2, 0.05), { coverage })).toEqual(["dss2", "deep"]);
-    expect(plan(viewAt(150, 2, 0.1), { coverage })).toEqual(["dss2", "deep"]);
-    expect(plan(viewAt(150, 2, 0.2), { coverage })).toEqual(["dss2"]);
+    expect(plan(viewAt(150, 2, 0.6), { coverage })).toEqual(["dss2", "deep"]);
+    expect(plan(viewAt(150, 2, 0.8), { coverage })).toEqual(["dss2"]);
     // A small step back does not make them blink.
     const current = new Set<LayerSlot>(["deep"]);
-    expect(plan(viewAt(150, 2, 0.2), { coverage, current })).toEqual(["dss2", "deep"]);
+    expect(plan(viewAt(150, 2, 0.8), { coverage, current })).toEqual(["dss2", "deep"]);
     expect(plan(viewAt(150, 2, 5), { coverage })).toEqual(["dss2"]);
     expect(plan(viewAt(200, 2, 0.05), { coverage })).toEqual(["dss2"]);
   });
@@ -133,8 +133,8 @@ describe("layers on screen", () => {
     });
     expect(plan(view, { ...all, ...old, interiors })).toEqual(["dss2", "cosmos-web", "space"]);
     // While it fades in, what is underneath is still visible.
-    expect(fullPlan(viewAt(150, 2, 0.1), { ...all, interiors })).toEqual({
-      layers: ["dss2", "dss2-sharp", "deep"],
+    expect(fullPlan(viewAt(150, 2, 0.4), { ...all, interiors })).toEqual({
+      layers: ["dss2", "deep"],
       deepImages: ["euclid-dr1", "cosmos-web", "space"],
     });
     expect(plan(view, { coverage, deepImagesVisible: false })).toEqual(["dss2"]);
@@ -150,12 +150,19 @@ describe("layers on screen", () => {
     expect(plan(viewAt(95, 10, 0.15))).toEqual(["dss2"]);
   });
 
+  it("shows a whole nebula, not only its details", () => {
+    // Field of the Horsehead picture, 8.6 arcminutes, on a map 900 pixels wide.
+    expect(opacityAt("deep", (8.6 * 60) / 900)).toBe(1);
+    // Twice as far, it is already clearly there.
+    expect(opacityAt("deep", (17.2 * 60) / 900)).toBeGreaterThan(0.6);
+  });
+
   it("raises the opacity steadily with the zoom", () => {
     expect(opacityAt("dss2", 100)).toBe(1);
     expect(opacityAt("sky-map", 100)).toBe(1);
     expect(opacityAt("deep", DEEP_FADE.from)).toBe(0);
     expect(opacityAt("deep", DEEP_FADE.to)).toBeCloseTo(1, 10);
-    expect(opacityAt("deep", 2)).toBe(0);
+    expect(opacityAt("deep", 5)).toBe(0);
     expect(opacityAt("deep", 0.01)).toBe(1);
     // Zoom steps of 10 %: no step adds more than a sixth.
     let previous = 0;

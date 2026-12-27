@@ -37,14 +37,14 @@ Rien n'apparaît d'un coup : l'opacité de chaque couche dépend du zoom (`opaci
 | Couche                          | Invisible à partir de | Entièrement visible à |
 | ------------------------------- | --------------------- | --------------------- |
 | détail du fond                  | 0,8″ par pixel        | 0,4″ par pixel        |
-| images ultra-détaillées         | 0,6″ par pixel        | 0,2″ par pixel        |
+| images ultra-détaillées         | 2,4″ par pixel        | 0,8″ par pixel        |
 | publications Sky Map détaillées | 6″ par pixel          | 3″ par pixel          |
 
 Le chargement commence dès le début du fondu. Après un zoom brusque, une couche calculée dans le navigateur attend de couvrir tout l'écran, puis monte en une demi-seconde : une tuile manquante se verrait comme un carré (`lib/tile-activity.ts`). Elle s'efface de la même façon avant d'être retirée de la mémoire.
 
 ## Images ultra-détaillées
 
-Elles sont entièrement visibles sous 0,2″ par pixel d'écran, quand le fond n'a plus de détail à donner. Le navigateur les réunit en une seule couche, `deep`, avec une seule opacité : des couches séparées, à demi transparentes en même temps, laisseraient voir le fond à travers chacune d'elles et dessineraient leurs bords. Du dessous vers le dessus :
+Elles sont entièrement visibles sous 0,8″ par pixel d'écran, soit 12′ de champ sur une carte de 900 pixels : neuf photos sur dix y tiennent entières, et l'objet se voit dans son ensemble avant ses détails. Le navigateur les réunit en une seule couche, `deep`, avec une seule opacité : des couches séparées, à demi transparentes en même temps, laisseraient voir le fond à travers chacune d'elles et dessineraient leurs bords. Du dessous vers le dessus :
 
 | Collection                         | Contenu                                                                 | Source                         |
 | ---------------------------------- | ----------------------------------------------------------------------- | ------------------------------ |
