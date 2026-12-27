@@ -18,6 +18,7 @@ import { Route as CosmosLiveRouteImport } from './routes/cosmos-live'
 import { Route as ExplorerRouteImport } from './routes/explorer'
 import { Route as MosaicRouteImport } from './routes/mosaic'
 import { Route as RessourcesRouteImport } from './routes/ressources'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ProfilUserIdRouteImport } from './routes/profil.$userId'
 import { Route as RessourcesIndexRouteImport } from './routes/ressources.index'
@@ -90,6 +91,11 @@ const MosaicRoute = MosaicRouteImport.update({
 const RessourcesRoute = RessourcesRouteImport.update({
   id: '/ressources',
   path: '/ressources',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiChatRoute = ApiChatRouteImport.update({
@@ -245,6 +251,7 @@ export interface FileRoutesByFullPath {
   '/explorer': typeof ExplorerRoute
   '/mosaic': typeof MosaicRoute
   '/ressources': typeof RessourcesRouteWithChildren
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/chat': typeof ApiChatRoute
   '/profil/$userId': typeof ProfilUserIdRoute
   '/ressources/communaute': typeof RessourcesCommunauteRoute
@@ -283,6 +290,7 @@ export interface FileRoutesByTo {
   '/cosmos-live': typeof CosmosLiveRoute
   '/explorer': typeof ExplorerRoute
   '/mosaic': typeof MosaicRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/chat': typeof ApiChatRoute
   '/profil/$userId': typeof ProfilUserIdRoute
   '/ressources/communaute': typeof RessourcesCommunauteRoute
@@ -323,6 +331,7 @@ export interface FileRoutesById {
   '/explorer': typeof ExplorerRoute
   '/mosaic': typeof MosaicRoute
   '/ressources': typeof RessourcesRouteWithChildren
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/chat': typeof ApiChatRoute
   '/profil/$userId': typeof ProfilUserIdRoute
   '/ressources/communaute': typeof RessourcesCommunauteRoute
@@ -364,6 +373,7 @@ export interface FileRouteTypes {
     | '/explorer'
     | '/mosaic'
     | '/ressources'
+    | '/sitemap.xml'
     | '/api/chat'
     | '/profil/$userId'
     | '/ressources/communaute'
@@ -402,6 +412,7 @@ export interface FileRouteTypes {
     | '/cosmos-live'
     | '/explorer'
     | '/mosaic'
+    | '/sitemap.xml'
     | '/api/chat'
     | '/profil/$userId'
     | '/ressources/communaute'
@@ -441,6 +452,7 @@ export interface FileRouteTypes {
     | '/explorer'
     | '/mosaic'
     | '/ressources'
+    | '/sitemap.xml'
     | '/api/chat'
     | '/profil/$userId'
     | '/ressources/communaute'
@@ -481,6 +493,7 @@ export interface RootRouteChildren {
   ExplorerRoute: typeof ExplorerRoute
   MosaicRoute: typeof MosaicRoute
   RessourcesRoute: typeof RessourcesRouteWithChildren
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiChatRoute: typeof ApiChatRoute
   ProfilUserIdRoute: typeof ProfilUserIdRoute
   ApiAstrostackQualifyRoute: typeof ApiAstrostackQualifyRoute
@@ -566,6 +579,13 @@ declare module '@tanstack/react-router' {
       path: '/ressources'
       fullPath: '/ressources'
       preLoaderRoute: typeof RessourcesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/chat': {
@@ -803,6 +823,7 @@ const rootRouteChildren: RootRouteChildren = {
   ExplorerRoute: ExplorerRoute,
   MosaicRoute: MosaicRoute,
   RessourcesRoute: RessourcesRouteWithChildren,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiChatRoute: ApiChatRoute,
   ProfilUserIdRoute: ProfilUserIdRoute,
   ApiAstrostackQualifyRoute: ApiAstrostackQualifyRoute,

@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { authenticateRequest, createAdminClient, noStoreJson } from "@/lib/api-auth.server";
+import {
+  authenticateRequest,
+  createAdminClient,
+  noStoreJson,
+  withDatabase,
+} from "@/lib/api-auth.server";
 
 /**
  * La qualification exige une vraie lecture des pixels, une résolution
@@ -10,7 +15,7 @@ import { authenticateRequest, createAdminClient, noStoreJson } from "@/lib/api-a
 export const Route = createFileRoute("/api/astrostack/qualify")({
   server: {
     handlers: {
-      POST: async ({ request }) => {
+      POST: withDatabase(async ({ request }) => {
         const user = await authenticateRequest(request);
         if (!user) return noStoreJson({ error: "Authentification requise." }, { status: 401 });
         const input = z
@@ -32,7 +37,7 @@ export const Route = createFileRoute("/api/astrostack/qualify")({
           .eq("job_type", "qualify_upload")
           .maybeSingle();
         return noStoreJson({ upload, job }, { status: 200 });
-      },
+      }),
     },
   },
 });

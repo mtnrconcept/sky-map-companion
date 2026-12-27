@@ -1,7 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Search, Eye, Filter, CalendarClock, Sparkles, RotateCcw } from "lucide-react";
 import { PageHeader } from "@/components/AppNav";
+import { LocationPicker } from "@/components/LocationPicker";
+import { ObservationTime } from "@/components/ObservationTime";
 import { useSky } from "@/lib/sky-store";
 import {
   searchSky,
@@ -14,6 +16,7 @@ import {
 import { upcomingEvents, EVENT_LABELS, type EventKind } from "@/lib/events";
 import { INSTRUMENT_LABELS, type Instrument } from "@/data/catalog";
 import { formatTime, formatDegrees, twilight, moonPosition, moonPhaseName } from "@/lib/astro";
+import { instrumentLabel } from "@/lib/sky-objects";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -51,34 +54,47 @@ export const Route = createFileRoute("/explorer")({
 const FAMILIES = Object.keys(FAMILY_LABELS) as Family[];
 const INSTRUMENTS = Object.keys(INSTRUMENT_LABELS) as Instrument[];
 
+const PAGE_SIZE = 60;
+
+function nightSummary(dusk: Date | null, dawn: Date | null, timeZone: string | undefined): string {
+  if (!dusk || !dawn) return "pas de nuit noire à cette date";
+  return `nuit noire de ${formatTime(dusk, timeZone)} à ${formatTime(dawn, timeZone)}`;
+}
+
 function ExplorerPage() {
-  const { date, location, select, offsetMinutes, setOffsetMinutes } = useSky();
+  const { date, location, setTarget } = useSky();
+  const { timeZone } = location;
   const navigate = useNavigate();
-  const [filters, setFilters] = useState<SearchFilters>(DEFAULT_FILTERS);
+  const [filters, setFiltersState] = useState<SearchFilters>(DEFAULT_FILTERS);
+  const [shown, setShown] = useState(PAGE_SIZE);
   const [eventKinds, setEventKinds] = useState<EventKind[]>([]);
   const [horizon, setHorizon] = useState(90);
+  const applied = useDeferredValue(filters);
+
+  const setFilters = (update: (current: SearchFilters) => SearchFilters) => {
+    setFiltersState(update);
+    setShown(PAGE_SIZE);
+  };
 
   const bucket = Math.floor(date.getTime() / 300000);
 
   const results = useMemo(
-    () => searchSky(filters, date, location),
+    () => searchSky(applied, date, location, location.timeZone),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filters, bucket, location],
+    [applied, bucket, location],
   );
 
-  const events = useMemo(
-    () =>
-      upcomingEvents(date, horizon).filter(
-        (e) => !eventKinds.length || eventKinds.includes(e.kind),
-      ),
+  const upcoming = useMemo(
+    () => upcomingEvents(date, horizon, location.timeZone),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [Math.floor(date.getTime() / 3600000), horizon, eventKinds],
+    [Math.floor(date.getTime() / 3600000), horizon, location],
   );
+  const events = upcoming.filter((e) => !eventKinds.length || eventKinds.includes(e.kind));
 
   const night = useMemo(() => {
     const tw = twilight(date, location);
     const m = moonPosition(date);
-    return { tw, m };
+    return `${nightSummary(tw.astronomicalDusk, tw.astronomicalDawn, location.timeZone)} · ${moonPhaseName(m.phase)} (${Math.round(m.illumination * 100)} %)`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bucket, location]);
 
@@ -86,27 +102,34 @@ function ExplorerPage() {
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 
   const openOnMap = (key: string) => {
-    select(key);
-    navigate({ to: "/" });
+    setTarget(key);
+    void navigate({ to: "/" });
   };
 
   return (
     <main className="min-h-[100dvh] bg-background pb-16">
       <PageHeader
         title="Explorer le ciel"
-        subtitle={`${location.name} · nuit noire de ${formatTime(night.tw.astronomicalDusk)} à ${formatTime(night.tw.astronomicalDawn)} · ${moonPhaseName(night.m.phase)} (${Math.round(night.m.illumination * 100)} %)`}
+        subtitle={
+          <span suppressHydrationWarning>
+            {location.name} · {night}
+          </span>
+        }
       />
 
       <div className="mx-auto max-w-6xl px-4 pt-6">
         <Tabs defaultValue="recherche">
-          <TabsList>
-            <TabsTrigger value="recherche">
-              <Search className="size-3.5" /> Recherche
-            </TabsTrigger>
-            <TabsTrigger value="evenements">
-              <CalendarClock className="size-3.5" /> Événements
-            </TabsTrigger>
-          </TabsList>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TabsList>
+              <TabsTrigger value="recherche">
+                <Search className="size-3.5" /> Recherche
+              </TabsTrigger>
+              <TabsTrigger value="evenements">
+                <CalendarClock className="size-3.5" /> Événements
+              </TabsTrigger>
+            </TabsList>
+            <LocationPicker />
+          </div>
 
           <TabsContent value="recherche" className="mt-4">
             <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
@@ -117,13 +140,15 @@ function ExplorerPage() {
                     size="sm"
                     variant="ghost"
                     className="ml-auto"
-                    onClick={() => setFilters(DEFAULT_FILTERS)}
+                    onClick={() => setFilters(() => DEFAULT_FILTERS)}
                   >
-                    <RotateCcw className="size-3.5" />
+                    <RotateCcw aria-hidden="true" /> Réinitialiser
                   </Button>
                 </div>
 
                 <Input
+                  type="search"
+                  aria-label="Rechercher un objet"
                   placeholder="Nom, catalogue (M31, Vega…)"
                   value={filters.query}
                   onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
@@ -133,19 +158,15 @@ function ExplorerPage() {
                   <p className="label-caps mb-2 text-muted-foreground">Catégorie</p>
                   <div className="flex flex-wrap gap-1.5">
                     {FAMILIES.map((f) => (
-                      <button
+                      <ToggleBadge
                         key={f}
-                        onClick={() =>
+                        pressed={filters.families.includes(f)}
+                        onToggle={() =>
                           setFilters((s) => ({ ...s, families: toggle(s.families, f) }))
                         }
                       >
-                        <Badge
-                          variant={filters.families.includes(f) ? "default" : "outline"}
-                          className="cursor-pointer"
-                        >
-                          {FAMILY_LABELS[f]}
-                        </Badge>
-                      </button>
+                        {FAMILY_LABELS[f]}
+                      </ToggleBadge>
                     ))}
                   </div>
                 </div>
@@ -154,22 +175,15 @@ function ExplorerPage() {
                   <p className="label-caps mb-2 text-muted-foreground">Instrument</p>
                   <div className="flex flex-wrap gap-1.5">
                     {INSTRUMENTS.map((i) => (
-                      <button
+                      <ToggleBadge
                         key={i}
-                        onClick={() =>
-                          setFilters((s) => ({
-                            ...s,
-                            instruments: toggle(s.instruments, i),
-                          }))
+                        pressed={filters.instruments.includes(i)}
+                        onToggle={() =>
+                          setFilters((s) => ({ ...s, instruments: toggle(s.instruments, i) }))
                         }
                       >
-                        <Badge
-                          variant={filters.instruments.includes(i) ? "default" : "outline"}
-                          className="cursor-pointer"
-                        >
-                          {INSTRUMENT_LABELS[i]}
-                        </Badge>
-                      </button>
+                        {INSTRUMENT_LABELS[i]}
+                      </ToggleBadge>
                     ))}
                   </div>
                 </div>
@@ -179,6 +193,7 @@ function ExplorerPage() {
                     Magnitude limite · {filters.maxMagnitude.toFixed(1)}
                   </p>
                   <Slider
+                    aria-label="Magnitude limite"
                     min={-2}
                     max={14}
                     step={0.5}
@@ -192,6 +207,7 @@ function ExplorerPage() {
                     Hauteur minimale · {filters.minAltitude}°
                   </p>
                   <Slider
+                    aria-label="Hauteur minimale"
                     min={0}
                     max={80}
                     step={5}
@@ -219,7 +235,7 @@ function ExplorerPage() {
                       }))
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger aria-label="Constellation">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="max-h-72">
@@ -235,25 +251,7 @@ function ExplorerPage() {
 
                 <div>
                   <p className="label-caps mb-2 text-muted-foreground">Date d'observation</p>
-                  <Slider
-                    min={-720}
-                    max={4320}
-                    step={30}
-                    value={[offsetMinutes]}
-                    onValueChange={(v) => setOffsetMinutes(v[0] ?? 0)}
-                  />
-                  <p
-                    className="mt-2 font-mono text-xs text-muted-foreground"
-                    suppressHydrationWarning
-                  >
-                    {date.toLocaleString("fr-FR", {
-                      weekday: "short",
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </p>
+                  <ObservationTime />
                 </div>
 
                 <div>
@@ -264,7 +262,7 @@ function ExplorerPage() {
                       setFilters((f) => ({ ...f, sort: v as SearchFilters["sort"] }))
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger aria-label="Trier par">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -277,12 +275,12 @@ function ExplorerPage() {
               </aside>
 
               <section>
-                <p className="mb-3 text-sm text-muted-foreground">
+                <p role="status" className="mb-3 text-sm text-muted-foreground">
                   {results.length} objet{results.length > 1 ? "s" : ""} correspondant
                   {results.length > 1 ? "s" : ""}
                 </p>
                 <ul className="grid gap-2 sm:grid-cols-2">
-                  {results.map((r) => (
+                  {results.slice(0, shown).map((r) => (
                     <li key={r.key}>
                       <button
                         onClick={() => openOnMap(r.key)}
@@ -295,27 +293,51 @@ function ExplorerPage() {
                               {r.typeLabel} · {r.constellation}
                             </p>
                           </div>
-                          <Badge variant={r.vis.visible ? "default" : "secondary"}>
-                            {r.vis.visible ? formatDegrees(r.vis.altitude) : "sous l'horizon"}
+                          <Badge
+                            className="shrink-0"
+                            variant={r.vis.visible ? "default" : "secondary"}
+                          >
+                            {!r.vis.aboveHorizon
+                              ? "sous l'horizon"
+                              : r.vis.visible
+                                ? formatDegrees(r.vis.altitude)
+                                : `${formatDegrees(r.vis.altitude)} · trop de jour`}
                           </Badge>
                         </div>
                         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground">
                           <span>mag {r.mag?.toFixed(1) ?? "—"}</span>
                           <span>{r.vis.direction}</span>
-                          <span>lever {formatTime(r.vis.rise)}</span>
-                          <span>coucher {formatTime(r.vis.set)}</span>
+                          {r.vis.alwaysUp ? (
+                            <span>jamais couché</span>
+                          ) : r.vis.neverUp ? (
+                            <span>jamais levé ici</span>
+                          ) : (
+                            <>
+                              <span>lever {formatTime(r.vis.rise, timeZone)}</span>
+                              <span>coucher {formatTime(r.vis.set, timeZone)}</span>
+                            </>
+                          )}
                         </div>
-                        <p className="mt-1.5 text-xs text-primary">
-                          {INSTRUMENT_LABELS[r.instrument]}
-                        </p>
+                        <p className="mt-1.5 text-xs text-primary">{instrumentLabel(r)}</p>
                       </button>
                     </li>
                   ))}
                 </ul>
+                {shown < results.length && (
+                  <Button
+                    variant="secondary"
+                    className="mt-4 w-full"
+                    onClick={() => setShown((n) => n + PAGE_SIZE)}
+                  >
+                    Afficher plus ({results.length - shown} restants)
+                  </Button>
+                )}
                 {!results.length && (
                   <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                    Aucun objet ne correspond à ces filtres. Élargissez la magnitude ou désactivez «
-                    visibles maintenant ».
+                    Aucun objet ne correspond.{" "}
+                    {applied.onlyVisible
+                      ? "De jour, seuls les astres les plus brillants se voient : avancez l'heure d'observation ou désactivez « Visibles maintenant »."
+                      : "Vérifiez l'orthographe ou élargissez les filtres."}
                   </p>
                 )}
               </section>
@@ -325,22 +347,22 @@ function ExplorerPage() {
           <TabsContent value="evenements" className="mt-4">
             <div className="flex flex-wrap items-center gap-2">
               {(Object.keys(EVENT_LABELS) as EventKind[]).map((k) => (
-                <button key={k} onClick={() => setEventKinds((s) => toggle(s, k))}>
-                  <Badge
-                    variant={eventKinds.includes(k) ? "default" : "outline"}
-                    className="cursor-pointer"
-                  >
-                    {EVENT_LABELS[k]}
-                  </Badge>
-                </button>
+                <ToggleBadge
+                  key={k}
+                  pressed={eventKinds.includes(k)}
+                  onToggle={() => setEventKinds((s) => toggle(s, k))}
+                >
+                  {EVENT_LABELS[k]}
+                </ToggleBadge>
               ))}
-              <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-                Horizon
+              <div className="flex items-center gap-2 text-xs text-muted-foreground sm:ml-auto">
+                Période
                 {[30, 90, 120].map((d) => (
                   <Button
                     key={d}
                     size="sm"
                     variant={horizon === d ? "default" : "ghost"}
+                    aria-pressed={horizon === d}
                     onClick={() => setHorizon(d)}
                   >
                     {d} j
@@ -356,9 +378,11 @@ function ExplorerPage() {
                   className="flex gap-4 rounded-lg border border-border/60 bg-card/40 p-3"
                 >
                   <div className="w-16 shrink-0 text-center">
-                    <p className="font-mono text-lg leading-none">{e.date.getDate()}</p>
-                    <p className="label-caps text-muted-foreground">
-                      {e.date.toLocaleDateString("fr-FR", { month: "short" })}
+                    <p className="font-mono text-lg leading-none" suppressHydrationWarning>
+                      {e.date.toLocaleDateString("fr-FR", { day: "numeric", timeZone })}
+                    </p>
+                    <p className="label-caps text-muted-foreground" suppressHydrationWarning>
+                      {e.date.toLocaleDateString("fr-FR", { month: "short", timeZone })}
                     </p>
                   </div>
                   <div className="min-w-0">
@@ -369,10 +393,10 @@ function ExplorerPage() {
                     <p className="mt-1 text-sm text-muted-foreground">{e.detail}</p>
                     <p className="label-caps mt-1 text-muted-foreground">
                       {EVENT_LABELS[e.kind]} ·{" "}
-                      {e.date.toLocaleString("fr-FR", {
+                      {e.date.toLocaleDateString("fr-FR", {
                         weekday: "long",
-                        hour: "2-digit",
-                        minute: "2-digit",
+                        ...(e.kind === "meteores" ? {} : { hour: "2-digit", minute: "2-digit" }),
+                        timeZone,
                       })}
                     </p>
                   </div>
@@ -395,5 +419,26 @@ function ExplorerPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+function ToggleBadge({
+  pressed,
+  onToggle,
+  children,
+}: {
+  pressed: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onToggle}
+      className="rounded-md py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Badge variant={pressed ? "default" : "outline"}>{children}</Badge>
+    </button>
   );
 }

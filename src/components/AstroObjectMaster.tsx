@@ -32,6 +32,16 @@ const TYPE_ICONS: Record<string, string> = {
   other: "🔭",
 };
 
+const TYPE_LABELS: Record<string, string> = {
+  galaxy: "Galaxie",
+  nebula: "Nébuleuse",
+  cluster_open: "Amas ouvert",
+  cluster_globular: "Amas globulaire",
+  planetary_nebula: "Nébuleuse planétaire",
+  supernova_remnant: "Rémanent de supernova",
+  double_star: "Étoile double",
+};
+
 const RUN_LABELS: Record<string, string> = {
   discovering: "Découverte des fichiers",
   downloading: "Téléchargement des archives",
@@ -44,7 +54,7 @@ const RUN_LABELS: Record<string, string> = {
 
 function formatHours(hours: number) {
   if (hours < 1) return `${Math.round(hours * 60)} min`;
-  return `${hours.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")} h`;
+  return `${hours.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} h`;
 }
 
 function formatFraction(value: number | null) {
@@ -87,12 +97,12 @@ export function AstroObjectMaster({
     ? [
         {
           label: "CUTOUTS PUBLIÉS",
-          value: (qualification?.published ?? object.total_lights).toLocaleString(),
+          value: (qualification?.published ?? object.total_lights).toLocaleString("fr-FR"),
           color: "text-blue-400",
         },
         {
           label: "REJETÉS",
-          value: (qualification?.rejected ?? 0).toLocaleString(),
+          value: (qualification?.rejected ?? 0).toLocaleString("fr-FR"),
           color: "text-amber-400",
         },
         {
@@ -107,16 +117,34 @@ export function AstroObjectMaster({
         },
       ]
     : [
-        { label: "LIGHTS", value: object.total_lights.toLocaleString(), color: "text-blue-400" },
-        { label: "DARKS", value: object.total_darks.toLocaleString(), color: "text-red-400" },
-        { label: "FLATS", value: object.total_flats.toLocaleString(), color: "text-yellow-400" },
-        { label: "BIAS", value: object.total_bias.toLocaleString(), color: "text-purple-400" },
+        {
+          label: "LIGHTS",
+          value: object.total_lights.toLocaleString("fr-FR"),
+          color: "text-blue-400",
+        },
+        {
+          label: "DARKS",
+          value: object.total_darks.toLocaleString("fr-FR"),
+          color: "text-red-400",
+        },
+        {
+          label: "FLATS",
+          value: object.total_flats.toLocaleString("fr-FR"),
+          color: "text-yellow-400",
+        },
+        {
+          label: "BIAS",
+          value: object.total_bias.toLocaleString("fr-FR"),
+          color: "text-purple-400",
+        },
       ];
 
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3 rounded-xl border border-border bg-card/50 p-4">
-        <span className="shrink-0 text-3xl">{TYPE_ICONS[object.type] ?? "🔭"}</span>
+        <span className="shrink-0 text-3xl" aria-hidden="true">
+          {TYPE_ICONS[object.type] ?? "🔭"}
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-bold">{object.id}</h2>
@@ -124,7 +152,7 @@ export function AstroObjectMaster({
               <span className="text-sm text-muted-foreground">— {object.common_name}</span>
             )}
             <Badge variant="outline" className="text-[10px]">
-              {object.type.replace("_", " ")}
+              {TYPE_LABELS[object.type] ?? "Objet céleste"}
             </Badge>
             {isArchive && (
               <Badge variant="secondary" className="text-[10px]">
@@ -154,7 +182,7 @@ export function AstroObjectMaster({
 
       <div className="grid grid-cols-3 gap-3 text-center text-xs">
         <div className="rounded-lg border border-border bg-card/30 p-3">
-          <p className="text-lg font-bold">{object.total_contributors.toLocaleString()}</p>
+          <p className="text-lg font-bold">{object.total_contributors.toLocaleString("fr-FR")}</p>
           <p className="text-muted-foreground">contributeurs humains</p>
         </div>
         <div className="rounded-lg border border-border bg-card/30 p-3">
@@ -288,7 +316,9 @@ export function AstroObjectMaster({
             )}
             <div className="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
               <div>
-                <p className="font-semibold">{master.source_uploads_count.toLocaleString()}</p>
+                <p className="font-semibold">
+                  {master.source_uploads_count.toLocaleString("fr-FR")}
+                </p>
                 <p className="text-muted-foreground">
                   {isArchive ? "cutouts intégrés" : "frames intégrées"}
                 </p>
@@ -320,14 +350,14 @@ export function AstroObjectMaster({
             <div className="flex flex-wrap items-center gap-2">
               {master.download_url && (
                 <Button asChild size="sm">
-                  <a href={master.download_url} target="_blank" rel="noreferrer">
+                  <a href={master.download_url} target="_blank" rel="noopener noreferrer">
                     Télécharger le master FITS dérivé
                   </a>
                 </Button>
               )}
               {source?.terms_url && (
                 <Button asChild size="sm" variant="outline">
-                  <a href={source.terms_url} target="_blank" rel="noreferrer">
+                  <a href={source.terms_url} target="_blank" rel="noopener noreferrer">
                     Conditions de l’archive
                   </a>
                 </Button>

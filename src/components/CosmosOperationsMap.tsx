@@ -16,7 +16,7 @@ import {
   type MapView,
 } from "@/features/cosmos/domain/map-projection";
 
-export type CosmosMapMode = "map" | "trajectories" | "density" | "network";
+export type CosmosMapMode = "map" | "density" | "network";
 
 interface Props {
   observations: CosmosObservation[];
@@ -240,7 +240,7 @@ export function CosmosOperationsMap({
               />
             );
           })}
-        {(mode === "network" || mode === "trajectories" || mode === "map") &&
+        {mode !== "density" &&
           center &&
           observers.map((obs) => {
             const p = projectViewport(obs, view, WIDTH, HEIGHT);

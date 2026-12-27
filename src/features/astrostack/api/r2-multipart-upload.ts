@@ -1,21 +1,6 @@
-export interface AstroContributionMetadata {
-  object_id: string;
-  frame_type: "light" | "dark" | "flat" | "bias";
-  licence_code: "CC-BY-4.0" | "CC-BY-SA-4.0" | "CC0-1.0";
-  telescope?: string;
-  camera?: string;
-  focal_length_mm?: number;
-  aperture_mm?: number;
-  exposure_s?: number;
-  gain?: number;
-  temperature_c?: number;
-  filter_name?: string;
-  binning?: number;
-  latitude?: number;
-  longitude?: number;
-  captured_at?: string;
-  pixel_size_um?: number;
-}
+import type { ContributionMetadata } from "../domain/contribution-metadata";
+
+export type AstroContributionMetadata = ContributionMetadata;
 
 interface ResumeStorage {
   getItem(key: string): string | null;

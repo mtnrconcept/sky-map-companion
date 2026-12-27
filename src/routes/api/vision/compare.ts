@@ -1,71 +1,76 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createClient } from "@supabase/supabase-js";
-import { compareImages } from "@/lib/vision-analysis.server";
-import type { Database } from "@/integrations/supabase/types";
+import { authenticateRequest, createAdminClient, noStoreJson } from "@/lib/api-auth.server";
+import { createRateLimiter, isCrossSite, readJson } from "@/lib/request-guard.server";
+import { findSkyObject } from "@/lib/sky-objects";
+import { compareImages, VisionUnavailableError } from "@/lib/vision-analysis.server";
 
+const HOUR = 60 * 60_000;
+const MAX_IMAGES = 6;
+const secondsToWait = createRateLimiter(10, HOUR);
+
+/** Compare les dernières photos d'un objet, au plus une fois par heure et par objet. */
 export const Route = createFileRoute("/api/vision/compare")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const headers = { "Content-Type": "application/json" };
+        if (isCrossSite(request))
+          return noStoreJson({ error: "Origine refusée." }, { status: 403 });
         try {
-          const { objectId } = (await request.json()) as {
-            objectId: string;
-            newImageId: string;
-          };
-
-          if (!objectId) {
-            return new Response(JSON.stringify({ error: "objectId requis" }), {
-              status: 400,
-              headers,
-            });
-          }
-
-          const supabaseAdmin = createClient<Database>(
-            process.env["SUPABASE_URL"]!,
-            process.env["SUPABASE_SERVICE_ROLE_KEY"] ?? process.env["SUPABASE_PUBLISHABLE_KEY"]!,
-          );
-
-          const { data: images, error } = await supabaseAdmin
-            .from("user_images")
-            .select("id, image_url")
-            .eq("object_id", objectId)
-            .eq("is_ai_generated", false)
-            .order("uploaded_at", { ascending: false })
-            .limit(8);
-
-          if (error) throw error;
-
-          if (!images || images.length < 2) {
-            return new Response(
-              JSON.stringify({ message: "Pas assez d'images pour la comparaison" }),
-              { status: 200, headers },
+          const user = await authenticateRequest(request);
+          if (!user) return noStoreJson({ error: "Connexion requise." }, { status: 401 });
+          const body = (await readJson(request, 1000)) as { objectId?: unknown } | null;
+          const object = findSkyObject(String(body?.objectId ?? ""), new Date());
+          if (!object) return noStoreJson({ error: "Objet inconnu." }, { status: 400 });
+          if (secondsToWait(user.id)) {
+            return noStoreJson(
+              { error: "Trop de comparaisons. Réessayez plus tard." },
+              { status: 429 },
             );
           }
 
-          const imageUrls = images.map((img) => img.image_url);
-          const comparison = await compareImages(imageUrls, objectId);
+          const admin = createAdminClient();
+          const [images, latest] = await Promise.all([
+            admin
+              .from("user_images")
+              .select("id, image_url, mime_type")
+              .eq("object_id", object.key)
+              .eq("is_ai_generated", false)
+              .order("uploaded_at", { ascending: false })
+              .limit(MAX_IMAGES),
+            admin
+              .from("image_comparisons")
+              .select("id")
+              .eq("object_id", object.key)
+              .gte("created_at", new Date(Date.now() - HOUR).toISOString())
+              .limit(1),
+          ]);
+          if (images.error) throw images.error;
+          if (latest.error) throw latest.error;
+          if (images.data.length < 2 || latest.data.length > 0) {
+            return noStoreJson({ compared: false });
+          }
 
-          await supabaseAdmin.from("image_comparisons").insert({
-            object_id: objectId,
-            image_ids: images.map((img) => img.id),
-            differences_detected:
-              comparison.differences as unknown as import("@/integrations/supabase/types").Json,
-            discoveries:
-              comparison.discoveries as unknown as import("@/integrations/supabase/types").Json,
+          const comparison = await compareImages(
+            images.data.map(({ image_url, mime_type }) => ({
+              url: String(image_url),
+              mediaType: String(mime_type),
+            })),
+            object.name,
+          );
+          const saved = await admin.from("image_comparisons").insert({
+            object_id: object.key,
+            image_ids: images.data.map(({ id }) => id),
+            differences_detected: comparison.differences,
+            discoveries: comparison.discoveries,
             confidence_score: comparison.overallSimilarity,
-            analysis_metadata: {
-              recommendations: comparison.recommendations,
-            } as unknown as import("@/integrations/supabase/types").Json,
+            analysis_metadata: { recommendations: comparison.recommendations },
           });
-
-          return new Response(JSON.stringify(comparison), { status: 200, headers });
-        } catch (err) {
-          console.error("[vision/compare]", err);
-          return new Response(JSON.stringify({ error: "Erreur de comparaison" }), {
-            status: 500,
-            headers,
-          });
+          if (saved.error) throw saved.error;
+          return noStoreJson({ compared: true });
+        } catch (error) {
+          console.error("[vision/compare]", error);
+          const status = error instanceof VisionUnavailableError ? 503 : 500;
+          return noStoreJson({ error: "Comparaison indisponible pour le moment." }, { status });
         }
       },
     },

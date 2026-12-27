@@ -64,13 +64,20 @@ export const Route = createFileRoute("/api/mosaic/hips/$")({
         const tile = parseGlobalMosaicTilePath(path);
         if (!tile) return new Response("HiPS resource not found", { status: 404 });
 
-        const { data, error } = await createAdminClient().rpc("resolve_global_mosaic_tile", {
-          p_order: tile.order,
-          p_index: tile.index,
-        });
-        if (error) return unavailable("Sky Map tile lookup unavailable");
+        let data: unknown;
+        try {
+          const found = await createAdminClient().rpc("resolve_global_mosaic_tile", {
+            p_order: tile.order,
+            p_index: tile.index,
+          });
+          if (found.error) return unavailable("Sky Map tile lookup unavailable");
+          data = found.data;
+        } catch (error) {
+          console.error("[global-mosaic] tile lookup unavailable", error);
+          return unavailable("Sky Map tile lookup unavailable");
+        }
 
-        const row = data?.[0] as { tile_path?: unknown } | undefined;
+        const row = (data as { tile_path?: unknown }[] | null)?.[0];
         if (!row || !isPublishedTilePath(row.tile_path)) {
           // Missing means transparent: the photographic background shows through.
           return new Response("No Sky Map data in this cell", {

@@ -1,161 +1,118 @@
-import { useCallback, useRef, useState } from "react";
-import { Upload, Image as ImageIcon, AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, ImagePlus, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useImageUpload } from "@/hooks/useImageUpload";
+import { PhotoError } from "@/lib/prepare-photo";
 import type { SkyObject } from "@/lib/sky-objects";
+import { cn } from "@/lib/utils";
 
-export function ImageUploadCard({ skyObject }: { skyObject: SkyObject }) {
-  const { uploadImage, uploadState, reset } = useImageUpload(skyObject.key, skyObject.name);
+export function ImageUploadCard({ skyObject }: { skyObject: Pick<SkyObject, "key" | "name"> }) {
+  const upload = useImageUpload(skyObject.key);
   const [preview, setPreview] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = useCallback(
-    (file: File) => {
-      const objectUrl = URL.createObjectURL(file);
-      setPreview(objectUrl);
-      uploadImage(file).then((id) => {
-        if (!id) {
-          URL.revokeObjectURL(objectUrl);
-          setPreview(null);
-        }
-      });
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
     },
-    [uploadImage],
+    [preview],
   );
 
-  const handleDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      setIsDragging(false);
-      const file = e.dataTransfer.files[0];
-      if (file) handleFile(file);
-    },
-    [handleFile],
-  );
-
-  const handleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (file) handleFile(file);
-    },
-    [handleFile],
-  );
-
-  const handleReset = () => {
-    if (preview) URL.revokeObjectURL(preview);
-    setPreview(null);
-    reset();
-    if (inputRef.current) inputRef.current.value = "";
+  const send = (file: File | undefined) => {
+    if (!file || upload.isPending) return;
+    setPreview(URL.createObjectURL(file));
+    upload.mutate(file);
   };
-
-  const isActive = uploadState.status !== "idle";
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ImageIcon className="size-4" />
-          Partager votre observation de {skyObject.name}
-        </CardTitle>
+        <CardTitle className="text-base">Votre photo : {skyObject.name}</CardTitle>
         <CardDescription>
-          Votre photo sera analyse par l'IA, puis compare avec celles des autres astronomes pour
-          dtecter d'ventuelles dcouvertes.
+          Elle est vérifiée automatiquement : seules les vraies photographies du ciel sont publiées,
+          jamais les images générées par IA. Sa position GPS est retirée avant l'envoi.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <Alert>
-          <AlertCircle className="size-4" />
-          <AlertDescription>
-            <strong>Photos uniquement.</strong> Les images gnres par IA sont automatiquement dtectes
-            et rejetes.
-          </AlertDescription>
-        </Alert>
-
-        {uploadState.status === "idle" && (
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="Zone d'upload d'image"
-            className={`relative flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
-              isDragging ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"
-            }`}
+      <CardContent className="space-y-3">
+        {preview && (
+          <img
+            src={preview}
+            alt={`Aperçu de votre photo de ${skyObject.name}`}
+            className={cn(
+              "max-h-64 w-full rounded-lg bg-muted object-contain",
+              upload.isPending && "opacity-60",
+            )}
+          />
+        )}
+        {!upload.isPending && (
+          <button
+            type="button"
+            className={cn(
+              "flex min-h-32 w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              dragging ? "border-primary bg-primary/5" : "border-border hover:border-primary/50",
+            )}
             onClick={() => inputRef.current?.click()}
-            onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
             }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              send(event.dataTransfer.files[0]);
+            }}
           >
-            <Upload className="size-8 text-muted-foreground" />
-            <div>
-              <p className="font-medium">Cliquez ou glissez-dposez votre image</p>
-              <p className="mt-1 text-sm text-muted-foreground">JPEG, PNG ou WebP max 10 Mo</p>
-            </div>
-            <input
-              ref={inputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="sr-only"
-              onChange={handleChange}
-            />
-          </div>
+            <ImagePlus className="size-7 text-muted-foreground" aria-hidden="true" />
+            <span className="font-medium">
+              {upload.isIdle ? "Choisir ou déposer une photo" : "Envoyer une autre photo"}
+            </span>
+            <span className="text-sm text-muted-foreground">JPEG, PNG ou WebP, 40 Mo maximum</span>
+          </button>
         )}
-
-        {isActive && (
-          <div className="space-y-3">
-            <div className="relative overflow-hidden rounded-lg bg-muted">
-              {preview && (
-                <img
-                  src={preview}
-                  alt="Aperu de l'image"
-                  className="max-h-64 w-full object-contain"
-                />
-              )}
-              {uploadState.status !== "complete" && uploadState.status !== "error" && (
-                <div className="absolute inset-0 flex items-center justify-center bg-background/60">
-                  <Loader2 className="size-8 animate-spin text-primary" />
-                </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          aria-label={`Photo de ${skyObject.name}`}
+          tabIndex={-1}
+          className="sr-only"
+          onChange={(event) => {
+            send(event.target.files?.[0]);
+            // Permet de choisir à nouveau le même fichier.
+            event.target.value = "";
+          }}
+        />
+        <div aria-live="polite" className="text-sm">
+          {upload.isPending && (
+            <p className="flex items-center gap-2 text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Envoi et vérification
+              de la photo…
+            </p>
+          )}
+          {upload.isSuccess && (
+            <p className="flex items-center gap-2 text-primary">
+              <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" /> Photo publiée dans la
+              galerie collaborative. Merci !
+            </p>
+          )}
+          {upload.isError && (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-destructive">
+                {upload.error instanceof PhotoError
+                  ? upload.error.message
+                  : "Connexion interrompue pendant l'envoi."}
+              </p>
+              {upload.variables && (
+                <Button size="sm" variant="outline" onClick={() => send(upload.variables)}>
+                  Réessayer
+                </Button>
               )}
             </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-sm">
-                <span className="font-medium text-muted-foreground">
-                  {uploadState.status === "uploading" && "Envoi en cours"}
-                  {uploadState.status === "analyzing" &&
-                    "Analyse Vision IA (dtection & astronomie)"}
-                  {uploadState.status === "complete" && "Valide et enregistre !"}
-                  {uploadState.status === "error" && (uploadState.errorMessage ?? "Erreur")}
-                </span>
-                <span className="tabular-nums">{uploadState.progress} %</span>
-              </div>
-              <Progress value={uploadState.progress} />
-            </div>
-
-            {uploadState.status === "complete" && (
-              <Alert>
-                <CheckCircle2 className="size-4" />
-                <AlertDescription>
-                  Image ajoute la galerie collaborative. Elle sera compare avec les autres
-                  observations pour dtecter de nouvelles dcouvertes.
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {(uploadState.status === "complete" || uploadState.status === "error") && (
-              <Button variant="outline" size="sm" className="gap-2" onClick={handleReset}>
-                <X className="size-3.5" />
-                Uploader une autre image
-              </Button>
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </CardContent>
     </Card>
   );

@@ -1,15 +1,18 @@
 import type { AstroObject } from "@/hooks/useAstroStack";
+import { LoadError } from "@/components/LoadError";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 interface Props {
   objects: AstroObject[];
-  selected: AstroObject | null;
-  onSelect: (o: AstroObject) => void;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
   searchQuery: string;
   onSearch: (q: string) => void;
   isLoading: boolean;
+  failed: boolean;
+  onRetry: () => void;
 }
 
 const TYPE_ICONS: Record<string, string> = {
@@ -31,17 +34,21 @@ function shortExposure(h: number) {
 
 export function AstroObjectList({
   objects,
-  selected,
+  selectedId,
   onSelect,
   searchQuery,
   onSearch,
   isLoading,
+  failed,
+  onRetry,
 }: Props) {
   return (
     <div className="flex flex-col h-full">
       <div className="p-3 border-b border-border">
         <Input
-          placeholder="Rechercher M31, NGC224, Andromède…"
+          type="search"
+          aria-label="Rechercher un objet du catalogue"
+          placeholder="Rechercher M31, Andromède…"
           value={searchQuery}
           onChange={(e) => onSearch(e.target.value)}
           className="h-8 text-xs"
@@ -53,6 +60,10 @@ export function AstroObjectList({
           <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
             Chargement…
           </div>
+        ) : failed && objects.length === 0 ? (
+          <div className="p-3">
+            <LoadError message="Le catalogue est indisponible pour le moment." onRetry={onRetry} />
+          </div>
         ) : objects.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
             Aucun objet trouvé
@@ -62,15 +73,18 @@ export function AstroObjectList({
             <button
               key={obj.id}
               type="button"
-              onClick={() => onSelect(obj)}
+              aria-pressed={selectedId === obj.id}
+              onClick={() => onSelect(obj.id)}
               className={cn(
                 "w-full flex items-center gap-3 px-3 py-2.5 text-left text-xs transition-colors border-b border-border/50",
-                selected?.id === obj.id
+                selectedId === obj.id
                   ? "bg-primary/10 border-l-2 border-l-primary"
                   : "hover:bg-muted/50",
               )}
             >
-              <span className="text-xl shrink-0">{TYPE_ICONS[obj.type] ?? "🔭"}</span>
+              <span className="shrink-0 text-xl" aria-hidden="true">
+                {TYPE_ICONS[obj.type] ?? "🔭"}
+              </span>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-bold">{obj.id}</span>
@@ -84,7 +98,7 @@ export function AstroObjectList({
                 <div className="flex items-center gap-2 mt-0.5">
                   {obj.total_lights > 0 && (
                     <span className="text-[10px] text-blue-400">
-                      {obj.total_lights.toLocaleString()} L
+                      {obj.total_lights.toLocaleString("fr-FR")} images
                     </span>
                   )}
                   {obj.total_contributors > 0 && (

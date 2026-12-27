@@ -1,30 +1,11 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { type CosmosEvent, type CosmosObservation } from "@/features/cosmos/domain/client-state";
+import { localPoint, type Point3D } from "@/features/cosmos/domain/local-frame";
 
 interface Props {
   event: CosmosEvent | null;
   observations: CosmosObservation[];
-}
-
-interface Point3D {
-  x: number;
-  y: number;
-  z: number;
-}
-
-function localPoint(
-  latitude: number,
-  longitude: number,
-  originLat: number,
-  originLon: number,
-  altitudeKm = 0,
-): Point3D {
-  return {
-    x: (longitude - originLon) * 111.195 * Math.cos((originLat * Math.PI) / 180),
-    y: (latitude - originLat) * 111.195,
-    z: altitudeKm,
-  };
 }
 
 export function CosmosTriangulationScene({ event, observations }: Props) {

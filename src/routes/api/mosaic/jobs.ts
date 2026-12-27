@@ -1,11 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { authenticateRequest, createAdminClient, noStoreJson } from "@/lib/api-auth.server";
+import {
+  authenticateRequest,
+  createAdminClient,
+  noStoreJson,
+  withDatabase,
+} from "@/lib/api-auth.server";
 
 export const Route = createFileRoute("/api/mosaic/jobs")({
   server: {
     handlers: {
-      GET: async ({ request }) => {
+      GET: withDatabase(async ({ request }) => {
         const user = await authenticateRequest(request);
         if (!user) return noStoreJson({ error: "Authentification requise." }, { status: 401 });
         const admin = createAdminClient();
@@ -20,8 +25,8 @@ export const Route = createFileRoute("/api/mosaic/jobs")({
         return error
           ? noStoreJson({ error: "Impossible de charger les traitements." }, { status: 500 })
           : noStoreJson({ jobs: data });
-      },
-      DELETE: async ({ request }) => {
+      }),
+      DELETE: withDatabase(async ({ request }) => {
         const user = await authenticateRequest(request);
         if (!user) return noStoreJson({ error: "Authentification requise." }, { status: 401 });
         const input = z
@@ -36,7 +41,7 @@ export const Route = createFileRoute("/api/mosaic/jobs")({
         if (error || !data)
           return noStoreJson({ error: "Ce job ne peut plus être annulé." }, { status: 409 });
         return noStoreJson({ cancelled: true });
-      },
+      }),
     },
   },
 });

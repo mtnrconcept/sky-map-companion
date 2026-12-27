@@ -2,11 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ImageOff, Loader2, X } from "lucide-react";
-import { commonsPhotoMatchesObject, isAllowedCommonsAssetUrl } from "@/lib/commons-image-relevance";
+import {
+  commonsPhotoMatchesObject,
+  isAllowedCommonsAssetUrl,
+  resizeCommonsThumb,
+} from "@/lib/commons-image-relevance";
+import { LoadError } from "@/components/LoadError";
 
 export interface CommonsPhoto {
   title: string;
+  /** Vignette de la grille. */
   thumb: string;
+  /** Plein écran : 1920 px de large, l'original pouvant peser des dizaines de Mo. */
   full: string;
   page: string;
   credit: string;
@@ -44,7 +51,7 @@ async function searchCommons(query: string, limit: number): Promise<CommonsPhoto
       gsrlimit: String(limit),
       prop: "imageinfo",
       iiprop: "url|extmetadata",
-      iiurlwidth: "800",
+      iiurlwidth: "1920",
       format: "json",
       origin: "*",
     }).toString();
@@ -66,8 +73,8 @@ async function searchCommons(query: string, limit: number): Promise<CommonsPhoto
       );
       return {
         title,
-        thumb: ii?.thumburl ?? "",
-        full: ii?.url ?? "",
+        thumb: resizeCommonsThumb(ii?.thumburl ?? "", 330),
+        full: ii?.thumburl ?? "",
         page: ii?.descriptionurl ?? "",
         credit: stripHtml(meta["Artist"]?.value) || "Wikimedia Commons",
         license: stripHtml(meta["LicenseShortName"]?.value) || "",
@@ -143,8 +150,8 @@ export function ObjectGallery({
     [matchTerms],
   );
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["commons-photos-v2", allQueries, canonicalTerms],
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["commons-photos", allQueries, canonicalTerms],
     queryFn: () => fetchPhotos(allQueries, canonicalTerms),
     staleTime: 1000 * 60 * 60,
     retry: 1,
@@ -224,6 +231,8 @@ export function ObjectGallery({
                 ) : null}
               </div>
               <button
+                type="button"
+                autoFocus
                 onClick={() => setLightbox(null)}
                 aria-label="Fermer le plein écran"
                 className="rounded-full bg-black/50 p-2 text-white transition hover:bg-white/15"
@@ -301,7 +310,18 @@ export function ObjectGallery({
     );
   }
 
-  if (isError || !data || data.length === 0) {
+  if (isError) {
+    return (
+      <div className="mt-4">
+        <LoadError
+          message="Les photos de Wikimedia Commons sont momentanément indisponibles."
+          onRetry={() => void refetch()}
+        />
+      </div>
+    );
+  }
+
+  if (!data || data.length === 0) {
     return (
       <div className="mt-4 flex h-16 items-center justify-center gap-2 rounded-lg bg-secondary/50 text-xs text-muted-foreground">
         <ImageOff className="size-3.5" />
@@ -328,6 +348,9 @@ export function ObjectGallery({
                 src={photo.thumb}
                 alt={`${name} — ${photo.title}`}
                 loading="lazy"
+                onError={(event) => {
+                  event.currentTarget.style.visibility = "hidden";
+                }}
                 className="size-full object-cover transition group-hover:scale-105"
               />
             </button>

@@ -32,3 +32,23 @@ export function noStoreJson(body: unknown, init?: ResponseInit) {
   headers.set("Content-Type", "application/json");
   return new Response(JSON.stringify(body), { ...init, headers });
 }
+
+/** Une base injoignable ou non configurée répond 503 en clair, jamais une erreur 500 brute. */
+export function withDatabase<Context extends { request: Request }>(
+  handler: (context: Context) => Promise<Response>,
+) {
+  return async (context: Context): Promise<Response> => {
+    try {
+      return await handler(context);
+    } catch (error) {
+      console.error(
+        `[api] ${new URL(context.request.url).pathname}`,
+        error instanceof Error ? error.message : "unknown error",
+      );
+      return noStoreJson(
+        { error: "Service momentanément indisponible. Réessayez dans quelques minutes." },
+        { status: 503 },
+      );
+    }
+  };
+}

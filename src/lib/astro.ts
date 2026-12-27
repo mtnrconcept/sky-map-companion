@@ -1,9 +1,11 @@
 /**
  * Moteur astronomique : temps sidéral, conversions de coordonnées,
  * positions du Soleil, de la Lune et des planètes (éléments orbitaux
- * keplériens, méthode de Paul Schlyter), phases lunaires, levers/couchers.
- * Précision typique : quelques minutes d'arc — largement suffisant pour
- * pointer un instrument amateur.
+ * keplériens et perturbations principales, méthode de Paul Schlyter), phases
+ * lunaires, levers/couchers.
+ * Précision vérifiée face à une éphéméride indépendante (voir astro.test.ts) :
+ * moins de 5 minutes d'arc — largement suffisant pour pointer un instrument
+ * amateur.
  */
 
 export const DEG = Math.PI / 180;
@@ -17,6 +19,11 @@ export interface GeoPosition {
 export interface Equatorial {
   ra: number; // degrés
   dec: number; // degrés
+  /**
+   * Parallaxe horizontale en degrés, pour un astre assez proche pour que la
+   * position de l'observateur sur Terre compte (la Lune : jusqu'à 1°).
+   */
+  parallax?: number;
 }
 
 export interface Horizontal {
@@ -24,11 +31,16 @@ export interface Horizontal {
   az: number; // degrés depuis le nord, sens horaire
 }
 
+const J2000 = 2451545;
+const EARTH_RADIUS_KM = 6378.14;
+/** Rotation de la Terre par rapport aux étoiles, en degrés par jour. */
+const SIDEREAL_DEG_PER_DAY = 360.98564736629;
+
 const rev = (x: number) => ((x % 360) + 360) % 360;
 const sind = (x: number) => Math.sin(x * DEG);
 const cosd = (x: number) => Math.cos(x * DEG);
-const tand = (x: number) => Math.tan(x * DEG);
 const asind = (x: number) => Math.asin(Math.max(-1, Math.min(1, x))) * RAD;
+const acosd = (x: number) => Math.acos(Math.max(-1, Math.min(1, x))) * RAD;
 const atan2d = (y: number, x: number) => Math.atan2(y, x) * RAD;
 
 /** Nombre de jours depuis le 0.0 janvier 2000 (échelle de Schlyter). */
@@ -59,20 +71,39 @@ export function obliquity(d: number): number {
   return 23.4393 - 3.563e-7 * d;
 }
 
-/** Temps sidéral local en degrés. */
+/** Temps sidéral local en degrés (temps sidéral moyen de Greenwich, IAU 1982). */
 export function localSiderealTime(date: Date, longitude: number): number {
-  const d = dayNumber(date);
-  const w = 282.9404 + 4.70935e-5 * d;
-  const M = 356.047 + 0.9856002585 * d;
-  const gmst0 = rev(w + M + 180);
-  const ut = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
-  return rev(gmst0 + ut * 15.04107 + longitude);
+  const days = julianDay(date) - J2000;
+  const centuries = days / 36525;
+  return rev(
+    280.46061837 + SIDEREAL_DEG_PER_DAY * days + 0.000387933 * centuries * centuries + longitude,
+  );
+}
+
+/**
+ * Prépare le passage des coordonnées J2000 (catalogues) à celles de la date.
+ * La précession déplace les étoiles d'environ 0,014° par an, soit 0,37° en 2026.
+ */
+export function precessionFromJ2000(date: Date): (eq: Equatorial) => Equatorial {
+  const t = (julianDay(date) - J2000) / 36525;
+  const zeta = (t * (2306.2181 + t * (0.30188 + t * 0.017998))) / 3600;
+  const z = (t * (2306.2181 + t * (1.09468 + t * 0.018203))) / 3600;
+  const theta = (t * (2004.3109 - t * (0.42665 + t * 0.041833))) / 3600;
+  const cosTheta = cosd(theta);
+  const sinTheta = sind(theta);
+  return ({ ra, dec }) => {
+    const a = cosd(dec) * sind(ra + zeta);
+    const b = cosTheta * cosd(dec) * cosd(ra + zeta) - sinTheta * sind(dec);
+    const c = sinTheta * cosd(dec) * cosd(ra + zeta) + cosTheta * sind(dec);
+    return { ra: rev(atan2d(a, b) + z), dec: asind(c) };
+  };
 }
 
 export function equatorialToHorizontal(eq: Equatorial, lst: number, latitude: number): Horizontal {
   const ha = rev(lst - eq.ra);
   const sinAlt = sind(eq.dec) * sind(latitude) + cosd(eq.dec) * cosd(latitude) * cosd(ha);
-  const alt = asind(sinAlt);
+  const geocentricAlt = asind(sinAlt);
+  const alt = eq.parallax ? geocentricAlt - eq.parallax * cosd(geocentricAlt) : geocentricAlt;
   const az = rev(
     atan2d(
       -sind(ha) * cosd(eq.dec),
@@ -80,12 +111,6 @@ export function equatorialToHorizontal(eq: Equatorial, lst: number, latitude: nu
     ),
   );
   return { alt, az };
-}
-
-/** Réfraction atmosphérique approchée (degrés) pour une altitude apparente. */
-export function refraction(altitude: number): number {
-  if (altitude < -1) return 0;
-  return 0.0167 / tand(altitude + 7.31 / (altitude + 4.4));
 }
 
 function eclipticToEquatorial(
@@ -278,7 +303,8 @@ export function moonPosition(date: Date): Equatorial & {
   return {
     ra: eq.ra,
     dec: eq.dec,
-    distance: r * 6371, // km approx (rayons terrestres → km)
+    parallax: asind(1 / r),
+    distance: r * EARTH_RADIUS_KM,
     phase: rev(elong) / 360,
     illumination,
   };
@@ -287,10 +313,10 @@ export function moonPosition(date: Date): Equatorial & {
 export function planetPosition(
   name: keyof typeof PLANET_ELEMENTS,
   date: Date,
-): Equatorial & { distance: number; magnitude: number } {
+): Equatorial & { lon: number; distance: number; magnitude: number } {
   const d = dayNumber(date);
   const el = PLANET_ELEMENTS[name]!(d);
-  const p = heliocentric({ ...el, M: rev(el.M) });
+  const p = perturbed(name, d, heliocentric({ ...el, M: rev(el.M) }));
   const sun = sunPosition(date);
   const x = p.x + sun.x;
   const y = p.y + sun.y;
@@ -303,10 +329,61 @@ export function planetPosition(
   return {
     ra: eq.ra,
     dec: eq.dec,
+    lon,
     distance: r,
-    magnitude: approxMagnitude(name, p.r, r, sun.distance),
+    magnitude:
+      approxMagnitude(name, p.r, r, sun.distance) +
+      (name === "saturne" ? saturnRingMagnitude(d, lon, lat) : 0),
   };
 }
+
+/** Attractions mutuelles de Jupiter, Saturne et Uranus (jusqu'à 0,8°). */
+function perturbed(name: string, d: number, p: ReturnType<typeof heliocentric>) {
+  if (name !== "jupiter" && name !== "saturne" && name !== "uranus") return p;
+  const mj = rev(PLANET_ELEMENTS["jupiter"]!(d).M);
+  const ms = rev(PLANET_ELEMENTS["saturne"]!(d).M);
+  const mu = rev(PLANET_ELEMENTS["uranus"]!(d).M);
+  let lon = atan2d(p.y, p.x);
+  let lat = asind(p.z / p.r);
+  if (name === "jupiter") {
+    lon +=
+      -0.332 * sind(2 * mj - 5 * ms - 67.6) -
+      0.056 * sind(2 * mj - 2 * ms + 21) +
+      0.042 * sind(3 * mj - 5 * ms + 21) -
+      0.036 * sind(mj - 2 * ms) +
+      0.022 * cosd(mj - ms) +
+      0.023 * sind(2 * mj - 3 * ms + 52) -
+      0.016 * sind(mj - 5 * ms - 69);
+  } else if (name === "saturne") {
+    lon +=
+      0.812 * sind(2 * mj - 5 * ms - 67.6) -
+      0.229 * cosd(2 * mj - 4 * ms - 2) +
+      0.119 * sind(mj - 2 * ms - 3) +
+      0.046 * sind(2 * mj - 6 * ms - 69) +
+      0.014 * sind(mj - 3 * ms + 32);
+    lat += -0.02 * cosd(2 * mj - 4 * ms - 2) + 0.018 * sind(2 * mj - 6 * ms - 49);
+  } else {
+    lon +=
+      0.04 * sind(ms - 2 * mu + 6) + 0.035 * sind(ms - 3 * mu + 33) - 0.015 * sind(mj - mu + 20);
+  }
+  return {
+    x: p.r * cosd(lon) * cosd(lat),
+    y: p.r * sind(lon) * cosd(lat),
+    z: p.r * sind(lat),
+    r: p.r,
+  };
+}
+
+/** Éclat à 1 UA du Soleil et de la Terre, puis effet de la phase. */
+const PLANET_MAGNITUDES: Record<string, { base: number; phase: (angle: number) => number }> = {
+  mercure: { base: -0.36, phase: (fv) => 0.027 * fv + 2.2e-13 * fv ** 6 },
+  venus: { base: -4.34, phase: (fv) => 0.013 * fv + 4.2e-7 * fv ** 3 },
+  mars: { base: -1.51, phase: (fv) => 0.016 * fv },
+  jupiter: { base: -9.25, phase: (fv) => 0.014 * fv },
+  saturne: { base: -9, phase: (fv) => 0.044 * fv },
+  uranus: { base: -7.15, phase: (fv) => 0.001 * fv },
+  neptune: { base: -6.9, phase: (fv) => 0.001 * fv },
+};
 
 function approxMagnitude(
   name: string,
@@ -314,19 +391,21 @@ function approxMagnitude(
   geoDist: number,
   sunDist: number,
 ): number {
-  const base: Record<string, number> = {
-    mercure: -0.36,
-    venus: -4.34,
-    mars: -1.51,
-    jupiter: -9.25,
-    saturne: -9.0,
-    uranus: -7.15,
-    neptune: -6.9,
-  };
   const cosPhase =
     (helioDist * helioDist + geoDist * geoDist - sunDist * sunDist) / (2 * helioDist * geoDist);
-  const phaseAngle = Math.acos(Math.max(-1, Math.min(1, cosPhase))) * RAD;
-  return (base[name] ?? 0) + 5 * Math.log10(helioDist * geoDist) + 0.013 * phaseAngle;
+  const model = PLANET_MAGNITUDES[name];
+  if (!model) return 0;
+  return model.base + 5 * Math.log10(helioDist * geoDist) + model.phase(acosd(cosPhase));
+}
+
+/** Les anneaux de Saturne ajoutent jusqu'à une magnitude quand ils sont ouverts. */
+function saturnRingMagnitude(d: number, geoLon: number, geoLat: number): number {
+  const tilt = 28.06;
+  const node = 169.51 + 3.82e-5 * d;
+  const sinB = Math.abs(
+    sind(geoLat) * cosd(tilt) - cosd(geoLat) * sind(tilt) * sind(geoLon - node),
+  );
+  return -2.6 * sinB + 1.2 * sinB * sinB;
 }
 
 export const PLANET_NAMES = [
@@ -341,10 +420,53 @@ export const PLANET_NAMES = [
 
 export type PlanetName = (typeof PLANET_NAMES)[number];
 
-/** Altitude d'un objet fixe à un instant donné. */
+/** Altitude d'un objet à un instant donné, coordonnées de la date. */
 export function altitudeAt(eq: Equatorial, date: Date, pos: GeoPosition): number {
   const lst = localSiderealTime(date, pos.longitude);
   return equatorialToHorizontal(eq, lst, pos.latitude).alt;
+}
+
+/** Hauteur du centre de l'astre à son lever, réfraction comprise. */
+export const STAR_HORIZON = -0.567;
+/** Même chose pour le Soleil et la Lune, dont le bord supérieur apparaît d'abord. */
+export const DISC_HORIZON = -0.833;
+
+const DAY_MS = 86_400_000;
+
+/** Minuit du jour civil contenant `date`, dans le fuseau donné ou celui de l'appareil. */
+export function startOfDay(date: Date, timeZone?: string): Date {
+  if (!timeZone) {
+    const start = new Date(date);
+    start.setHours(0, 0, 0, 0);
+    return start;
+  }
+  const offset = (at: Date) => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    }).formatToParts(at);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    const wall = Date.UTC(
+      part("year"),
+      part("month") - 1,
+      part("day"),
+      part("hour"),
+      part("minute"),
+      part("second"),
+    );
+    return wall - Math.floor(at.getTime() / 1000) * 1000;
+  };
+  const wall = date.getTime() + offset(date);
+  const midnight = Math.floor(wall / DAY_MS) * DAY_MS;
+  // Le décalage de minuit diffère de celui de `date` un jour de changement d'heure.
+  const guess = new Date(midnight - offset(date));
+  return new Date(midnight - offset(guess));
 }
 
 export interface RiseSet {
@@ -357,41 +479,78 @@ export interface RiseSet {
 }
 
 /**
- * Lever / coucher / passage au méridien par échantillonnage sur 24 h
- * autour de la date fournie.
+ * Premiers lever, coucher et passage au méridien des 24 h qui suivent `start`.
+ * Un objet fixe se calcule directement ; un astre mobile est échantillonné.
  */
 export function riseSetTimes(
   eq: Equatorial | ((d: Date) => Equatorial),
-  date: Date,
+  start: Date,
   pos: GeoPosition,
-  horizon = -0.583,
+  horizon = STAR_HORIZON,
 ): RiseSet {
-  const at = (d: Date) => (typeof eq === "function" ? eq(d) : eq);
-  const start = new Date(date);
-  start.setHours(0, 0, 0, 0);
-  const stepMin = 5;
-  let prevAlt = altitudeAt(at(start), start, pos);
+  return typeof eq === "function"
+    ? movingRiseSet(eq, start, pos, horizon)
+    : fixedRiseSet(eq, start, pos, horizon);
+}
+
+function fixedRiseSet(eq: Equatorial, start: Date, pos: GeoPosition, horizon: number): RiseSet {
+  const lst = localSiderealTime(start, pos.longitude);
+  /** Prochain instant où l'angle horaire de l'objet vaut `ha`. */
+  const when = (ha: number) =>
+    new Date(start.getTime() + (rev(eq.ra + ha - lst) / SIDEREAL_DEG_PER_DAY) * DAY_MS);
+  const cosH0 =
+    (sind(horizon) - sind(pos.latitude) * sind(eq.dec)) / (cosd(pos.latitude) * cosd(eq.dec));
+  const crosses = Math.abs(cosH0) <= 1;
+  const h0 = crosses ? acosd(cosH0) : 0;
+  return {
+    rise: crosses ? when(-h0) : null,
+    set: crosses ? when(h0) : null,
+    transit: when(0),
+    maxAltitude: 90 - Math.abs(pos.latitude - eq.dec),
+    alwaysUp: cosH0 < -1,
+    neverUp: cosH0 > 1,
+  };
+}
+
+function movingRiseSet(
+  at: (d: Date) => Equatorial,
+  start: Date,
+  pos: GeoPosition,
+  horizon: number,
+): RiseSet {
+  const stepMs = 10 * 60_000;
+  const sample = (ms: number) => {
+    const t = new Date(ms);
+    const eq = at(t);
+    const lst = localSiderealTime(t, pos.longitude);
+    return {
+      alt: equatorialToHorizontal(eq, lst, pos.latitude).alt,
+      ha: rev(lst - eq.ra + 180) - 180,
+    };
+  };
   let rise: Date | null = null;
   let set: Date | null = null;
   let transit: Date | null = null;
-  let maxAltitude = prevAlt;
-  let minAltitude = prevAlt;
+  const t0 = start.getTime();
+  let previous = sample(t0);
+  let maxAltitude = previous.alt;
+  let minAltitude = previous.alt;
 
-  for (let m = stepMin; m <= 24 * 60; m += stepMin) {
-    const t = new Date(start.getTime() + m * 60000);
-    const alt = altitudeAt(at(t), t, pos);
-    if (alt > maxAltitude) {
-      maxAltitude = alt;
-      transit = t;
+  for (let ms = t0 + stepMs; ms <= t0 + DAY_MS; ms += stepMs) {
+    const current = sample(ms);
+    if (!rise && previous.alt < horizon && current.alt >= horizon) {
+      rise = bisect(ms - stepMs, ms, (t) => sample(t).alt - horizon);
     }
-    if (alt < minAltitude) minAltitude = alt;
-    if (prevAlt < horizon && alt >= horizon && !rise) {
-      rise = interpolate(start, m - stepMin, m, prevAlt, alt, horizon, at, pos);
+    if (!set && previous.alt >= horizon && current.alt < horizon) {
+      set = bisect(ms - stepMs, ms, (t) => horizon - sample(t).alt);
     }
-    if (prevAlt >= horizon && alt < horizon && !set) {
-      set = interpolate(start, m - stepMin, m, prevAlt, alt, horizon, at, pos);
+    if (!transit && previous.ha < 0 && current.ha >= 0 && current.ha < 90) {
+      transit = bisect(ms - stepMs, ms, (t) => sample(t).ha);
+      maxAltitude = Math.max(maxAltitude, sample(transit.getTime()).alt);
     }
-    prevAlt = alt;
+    maxAltitude = Math.max(maxAltitude, current.alt);
+    minAltitude = Math.min(minAltitude, current.alt);
+    previous = current;
   }
 
   return {
@@ -399,36 +558,19 @@ export function riseSetTimes(
     set,
     transit,
     maxAltitude,
-    alwaysUp: minAltitude > horizon,
+    alwaysUp: minAltitude >= horizon,
     neverUp: maxAltitude < horizon,
   };
 }
 
-function interpolate(
-  start: Date,
-  m0: number,
-  m1: number,
-  a0: number,
-  a1: number,
-  horizon: number,
-  at: (d: Date) => Equatorial,
-  pos: GeoPosition,
-): Date {
-  let lo = m0;
-  let hi = m1;
-  let loAlt = a0;
-  for (let k = 0; k < 12; k++) {
+/** Instant où `f`, négative en `lo` et positive en `hi`, s'annule (à la seconde près). */
+export function bisect(lo: number, hi: number, f: (ms: number) => number): Date {
+  while (hi - lo > 1000) {
     const mid = (lo + hi) / 2;
-    const t = new Date(start.getTime() + mid * 60000);
-    const alt = altitudeAt(at(t), t, pos);
-    if (loAlt < horizon === alt < horizon) {
-      lo = mid;
-      loAlt = alt;
-    } else {
-      hi = mid;
-    }
+    if (f(mid) < 0) lo = mid;
+    else hi = mid;
   }
-  return new Date(start.getTime() + ((lo + hi) / 2) * 60000);
+  return new Date((lo + hi) / 2);
 }
 
 export interface TwilightInfo {
@@ -439,14 +581,20 @@ export interface TwilightInfo {
   astronomicalDawn: Date | null;
 }
 
+/**
+ * Crépuscules de la nuit en cours ou à venir, de midi solaire à midi solaire :
+ * le coucher et l'aube renvoyés appartiennent toujours à la même nuit.
+ */
 export function twilight(date: Date, pos: GeoPosition): TwilightInfo {
-  const sunEq = (d: Date) => {
-    const s = sunPosition(d);
-    return { ra: s.ra, dec: s.dec };
-  };
-  const day = riseSetTimes(sunEq, date, pos, -0.833);
-  const nautical = riseSetTimes(sunEq, date, pos, -12);
-  const astro = riseSetTimes(sunEq, date, pos, -18);
+  const solarShift = (pos.longitude / 360) * DAY_MS;
+  const solarNoon =
+    Math.floor((date.getTime() + solarShift - DAY_MS / 2) / DAY_MS) * DAY_MS +
+    DAY_MS / 2 -
+    solarShift;
+  const start = new Date(solarNoon);
+  const day = riseSetTimes(sunPosition, start, pos, DISC_HORIZON);
+  const nautical = riseSetTimes(sunPosition, start, pos, -12);
+  const astro = riseSetTimes(sunPosition, start, pos, -18);
   return {
     sunset: day.set,
     sunrise: day.rise,
@@ -468,9 +616,9 @@ export function moonPhaseName(phase: number): string {
   return "Dernier croissant";
 }
 
-export function formatTime(d: Date | null): string {
+export function formatTime(d: Date | null, timeZone?: string): string {
   if (!d) return "—";
-  return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone });
 }
 
 export function formatDegrees(v: number): string {
@@ -497,4 +645,19 @@ export function cardinalName(az: number): string {
     "NNO",
   ];
   return names[Math.round(rev(az) / 22.5) % 16]!;
+}
+
+const TOWARDS = [
+  "vers le nord",
+  "vers le nord-est",
+  "vers l'est",
+  "vers le sud-est",
+  "vers le sud",
+  "vers le sud-ouest",
+  "vers l'ouest",
+  "vers le nord-ouest",
+];
+
+export function towards(az: number): string {
+  return TOWARDS[Math.round((((az % 360) + 360) % 360) / 45) % 8]!;
 }

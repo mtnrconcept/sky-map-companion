@@ -47,7 +47,7 @@ export function useCosmosLive() {
   const [events, setEvents] = useState<CosmosEvent[]>([]);
   const [ownObservations, setOwnObservations] = useState<OwnCosmosObservation[]>([]);
   const [processing, setProcessing] = useState<CosmosProcessing>({ status: "unknown" });
-  const [sinceMinutes, setSinceMinutes] = useState<FeedPeriod>(120);
+  const [sinceMinutes, setSinceMinutes] = useState<FeedPeriod>(1440);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);

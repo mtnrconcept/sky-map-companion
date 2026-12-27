@@ -16,7 +16,7 @@
 },
 {
 "id": "M2",
-"name": "Amas de l’Verseau",
+"name": "Amas du Verseau",
 "designation": "NGC 7089",
 "type": "gc",
 "mag": 6.5,
@@ -39,7 +39,7 @@
 "dim": "16",
 "ra": 205.54708,
 "dec": 28.37639,
-"con": "Boo",
+"con": "CVn",
 "instrument": "jumelles",
 "description": "L’un des plus riches amas globulaires du ciel boréal : une boule laineuse aux jumelles, résolue en étoiles au télescope de 150 mm.",
 "catalog": "Messier"
@@ -131,7 +131,7 @@
 "dec": -18.51617,
 "con": "Oph",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Ophiuchus. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -146,7 +146,7 @@
 "dec": -4.09883,
 "con": "Oph",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Ophiuchus. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -176,7 +176,7 @@
 "dec": -1.94769,
 "con": "Oph",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Ophiuchus. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -206,7 +206,7 @@
 "dec": -3.24525,
 "con": "Oph",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Ophiuchus. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -234,7 +234,7 @@
 "dim": "7",
 "ra": 274.7,
 "dec": -13.7833,
-"con": "Sct",
+"con": "Ser",
 "instrument": "jumelles",
 "description": "L’amas est facile ; la nébuleuse des célèbres « Piliers de la création » demande un ciel noir et un filtre.",
 "catalog": "Messier"
@@ -266,7 +266,7 @@
 "dec": -17.1333,
 "con": "Sgr",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -281,7 +281,7 @@
 "dec": -26.26769,
 "con": "Oph",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Ophiuchus. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -311,7 +311,7 @@
 "dec": -22.5,
 "con": "Sgr",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -341,7 +341,7 @@
 "dec": -19.0167,
 "con": "Sgr",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -371,7 +371,7 @@
 "dec": -19.25,
 "con": "Sgr",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -386,7 +386,7 @@
 "dec": -9.4,
 "con": "Sct",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Écu de Sobieski. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -416,7 +416,7 @@
 "dec": -24.86847,
 "con": "Sgr",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -431,7 +431,7 @@
 "dec": 38.5333,
 "con": "Cyg",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Cygne. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -446,7 +446,7 @@
 "dec": -23.17919,
 "con": "Cap",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Capricorne. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -489,7 +489,7 @@
 "dim": "71x42",
 "ra": 23.46208,
 "dec": 30.66017,
-"con": "Psc",
+"con": "Tri",
 "instrument": "jumelles",
 "description": "Grande galaxie spirale de face, très étalée : superbe aux jumelles sous un ciel noir, décevante en ville.",
 "catalog": "Messier"
@@ -506,7 +506,7 @@
 "dec": 42.7833,
 "con": "Per",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Persée. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -526,7 +526,7 @@
 },
 {
 "id": "M36",
-"name": "Amas des Cochers",
+"name": "Amas du Cocher (M36)",
 "designation": "NGC 1960",
 "type": "oc",
 "mag": 6,
@@ -556,7 +556,7 @@
 },
 {
 "id": "M38",
-"name": "Amas de la Étoile de mer",
+"name": "Amas de l’Étoile de mer",
 "designation": "NGC 1912",
 "type": "oc",
 "mag": 6.4,
@@ -581,7 +581,7 @@
 "dec": 48.4333,
 "con": "Cyg",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Cygne. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -596,7 +596,7 @@
 "dec": 58.0833,
 "con": "UMa",
 "instrument": "jumelles",
-"description": "Astérisme du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Astérisme du catalogue Messier, dans la constellation Grande Ourse. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -701,7 +701,7 @@
 "dec": -14.5,
 "con": "Pup",
 "instrument": "oeil-nu",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Poupe. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -716,7 +716,7 @@
 "dec": -5.8,
 "con": "Hya",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Hydre Femelle. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -731,7 +731,7 @@
 "dec": 8.00028,
 "con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie elliptique du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie elliptique du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -744,9 +744,9 @@
 "dim": "16",
 "ra": 105.8,
 "dec": -8.3333,
-"con": "CMa",
+"con": "Mon",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Licorne. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -776,7 +776,7 @@
 "dec": 61.5833,
 "con": "Cas",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Cassiopée. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -791,7 +791,7 @@
 "dec": 18.16867,
 "con": "Com",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Chevelure de Bérénice. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -806,7 +806,7 @@
 "dec": -30.47958,
 "con": "Sgr",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -821,7 +821,7 @@
 "dec": -30.96222,
 "con": "Sgr",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -836,7 +836,7 @@
 "dec": 30.18375,
 "con": "Lyr",
 "instrument": "petit-telescope",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Lyre. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -866,7 +866,7 @@
 "dec": 11.81833,
 "con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -881,7 +881,7 @@
 "dec": 11.64664,
 "con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie elliptique du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie elliptique du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -896,7 +896,7 @@
 "dec": 11.55222,
 "con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie elliptique du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie elliptique du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -911,7 +911,7 @@
 "dec": 4.47301,
 "con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -924,9 +924,9 @@
 "dim": "14",
 "ra": 255.30363,
 "dec": -30.11242,
-"con": "Sco",
+"con": "Oph",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Ophiuchus. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1001,7 +1001,7 @@
 "dec": 11.8167,
 "con": "Cnc",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Cancer. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1014,9 +1014,9 @@
 "dim": "12",
 "ra": 189.86729,
 "dec": -26.74214,
-"con": "Crv",
+"con": "Hya",
 "instrument": "petit-telescope",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Hydre Femelle. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1031,7 +1031,7 @@
 "dec": -32.34764,
 "con": "Sgr",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1046,7 +1046,7 @@
 "dec": -32.29083,
 "con": "Sgr",
 "instrument": "petit-telescope",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1061,7 +1061,7 @@
 "dec": 18.77825,
 "con": "Sge",
 "instrument": "petit-telescope",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Flèche. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1076,12 +1076,12 @@
 "dec": -12.53731,
 "con": "Aqr",
 "instrument": "petit-telescope",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Verseau. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
 "id": "M73",
-"name": "4 Star asterism",
+"name": "Astérisme du Verseau (M73)",
 "designation": "NGC 6994",
 "type": "pos",
 "mag": 10,
@@ -1091,7 +1091,7 @@
 "dec": -12.6333,
 "con": "Aqr",
 "instrument": "petit-telescope",
-"description": "Astérisme du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Astérisme du catalogue Messier, dans la constellation Verseau. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1106,7 +1106,7 @@
 "dec": 15.7835,
 "con": "Psc",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Poissons. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1121,12 +1121,12 @@
 "dec": -21.92189,
 "con": "Sgr",
 "instrument": "petit-telescope",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Sagittaire. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
 "id": "M76",
-"name": "Little Dumbbell Nebula",
+"name": "Petite Haltère",
 "designation": "NGC 650/1",
 "type": "pn",
 "mag": 11.5,
@@ -1136,7 +1136,7 @@
 "dec": 51.57083,
 "con": "Per",
 "instrument": "telescope",
-"description": "Nébuleuse planétaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Nébuleuse planétaire du catalogue Messier, dans la constellation Persée. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1151,7 +1151,7 @@
 "dec": -0.01337,
 "con": "Cet",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Baleine. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1181,7 +1181,7 @@
 "dec": -24.52481,
 "con": "Lep",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Lièvre. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1196,7 +1196,7 @@
 "dec": -22.9755,
 "con": "Sco",
 "instrument": "jumelles",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Scorpion. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1239,7 +1239,7 @@
 "dim": "13x12",
 "ra": 204.25142,
 "dec": -29.86425,
-"con": "Cen",
+"con": "Hya",
 "instrument": "jumelles",
 "description": "Spirale barrée vue de face, très lumineuse mais basse sous nos latitudes.",
 "catalog": "Messier"
@@ -1254,9 +1254,9 @@
 "dim": "7x6",
 "ra": 186.26525,
 "dec": 12.88678,
-"con": "Com",
+"con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie elliptique du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie elliptique du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1271,7 +1271,7 @@
 "dec": 18.19081,
 "con": "Com",
 "instrument": "petit-telescope",
-"description": "Galaxie elliptique du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie elliptique du catalogue Messier, dans la constellation Chevelure de Bérénice. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1284,9 +1284,9 @@
 "dim": "9x6",
 "ra": 186.54947,
 "dec": 12.94616,
-"con": "Com",
+"con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie elliptique du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie elliptique du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1299,7 +1299,7 @@
 "dim": "8x7",
 "ra": 187.70604,
 "dec": 12.39078,
-"con": "Com",
+"con": "Vir",
 "instrument": "petit-telescope",
 "description": "Géante elliptique au cœur de l’amas de la Vierge, abritant le trou noir photographié en 2019.",
 "catalog": "Messier"
@@ -1316,7 +1316,7 @@
 "dec": 14.42008,
 "con": "Com",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Chevelure de Bérénice. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1329,9 +1329,9 @@
 "dim": "5x5",
 "ra": 188.91629,
 "dec": 12.55628,
-"con": "Com",
+"con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie elliptique du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie elliptique du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1344,9 +1344,9 @@
 "dim": "10x5",
 "ra": 189.20812,
 "dec": 13.16325,
-"con": "Com",
+"con": "Vir",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Vierge. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1361,7 +1361,7 @@
 "dec": 14.49639,
 "con": "Com",
 "instrument": "telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Chevelure de Bérénice. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1391,12 +1391,12 @@
 "dec": -23.8667,
 "con": "Pup",
 "instrument": "jumelles",
-"description": "Amas ouvert du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas ouvert du catalogue Messier, dans la constellation Poupe. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
 "id": "M94",
-"name": "Cat’s Eye Galaxy",
+"name": "Galaxie de l’Œil de chat",
 "designation": "NGC 4736",
 "type": "s",
 "mag": 8.1,
@@ -1406,7 +1406,7 @@
 "dec": 41.11999,
 "con": "CVn",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Chiens de Chasse. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1421,7 +1421,7 @@
 "dec": 11.70356,
 "con": "Leo",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Lion. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1436,7 +1436,7 @@
 "dec": 11.82003,
 "con": "Leo",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Lion. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1466,7 +1466,7 @@
 "dec": 14.90021,
 "con": "Com",
 "instrument": "telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Chevelure de Bérénice. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1481,7 +1481,7 @@
 "dec": 14.41697,
 "con": "Com",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Chevelure de Bérénice. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1496,7 +1496,7 @@
 "dec": 15.82258,
 "con": "Com",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Chevelure de Bérénice. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1516,7 +1516,7 @@
 },
 {
 "id": "M102",
-"name": "Spindle",
+"name": "Galaxie du Fuseau",
 "designation": "NGC 5866",
 "type": "s",
 "mag": 9.9,
@@ -1524,9 +1524,9 @@
 "dim": "5x2",
 "ra": 226.62319,
 "dec": 55.76308,
-"con": "Boo",
+"con": "Dra",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Dragon. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1571,7 +1571,7 @@
 "dec": 12.58189,
 "con": "Leo",
 "instrument": "petit-telescope",
-"description": "Galaxie elliptique du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie elliptique du catalogue Messier, dans la constellation Lion. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1601,7 +1601,7 @@
 "dec": -13.05319,
 "con": "Oph",
 "instrument": "petit-telescope",
-"description": "Amas globulaire du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Amas globulaire du catalogue Messier, dans la constellation Ophiuchus. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1616,7 +1616,7 @@
 "dec": 55.674,
 "con": "UMa",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Grande Ourse. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1631,7 +1631,7 @@
 "dec": 53.37464,
 "con": "UMa",
 "instrument": "petit-telescope",
-"description": "Galaxie spirale du catalogue Messier, dans la constellation correspondante. Un objet discret qui récompense un ciel bien noir.",
+"description": "Galaxie spirale du catalogue Messier, dans la constellation Grande Ourse. Un objet discret qui récompense un ciel bien noir.",
 "catalog": "Messier"
 },
 {
@@ -1666,7 +1666,7 @@
 },
 {
 "id": "C20",
-"name": "Nébuleuse North America",
+"name": "Nébuleuse de l’Amérique du Nord",
 "designation": "NGC 7000",
 "type": "sfr",
 "mag": 4.0,
@@ -1816,7 +1816,7 @@
 },
 {
 "id": "IC 2391",
-"name": "omi Vel Amas",
+"name": "Amas d’Omicron Velorum",
 "designation": "IC 2391",
 "type": "oc",
 "mag": 2.5,
@@ -1831,7 +1831,7 @@
 },
 {
 "id": "NGC 1980",
-"name": "Lower Sword",
+"name": "Épée d’Orion (partie basse)",
 "designation": "NGC 1980",
 "type": "sfr",
 "mag": 2.5,
@@ -1846,7 +1846,7 @@
 },
 {
 "id": "NGC 3372",
-"name": "Carina Nébuleuse",
+"name": "Nébuleuse de la Carène",
 "designation": "NGC 3372",
 "type": "sfr",
 "mag": 2.6,
@@ -1876,7 +1876,7 @@
 },
 {
 "id": "NGC 3532",
-"name": "Wishing Well Amas",
+"name": "Amas du Puits aux souhaits",
 "designation": "NGC 3532",
 "type": "oc",
 "mag": 3.0,
@@ -1906,7 +1906,7 @@
 },
 {
 "id": "NGC 869",
-"name": "h Persei Amas",
+"name": "Double Amas de Persée (h Persei)",
 "designation": "NGC 869",
 "type": "oc",
 "mag": 3.7,
@@ -1921,7 +1921,7 @@
 },
 {
 "id": "NGC 884",
-"name": "chi Persei Amas",
+"name": "Double Amas de Persée (Chi Persei)",
 "designation": "NGC 884",
 "type": "oc",
 "mag": 3.8,
@@ -1966,7 +1966,7 @@
 },
 {
 "id": "NGC 2264",
-"name": "Christmas Tree Amas",
+"name": "Amas du Sapin de Noël",
 "designation": "NGC 2264",
 "type": "sfr",
 "mag": 3.9,
@@ -1981,7 +1981,7 @@
 },
 {
 "id": "IC 2944",
-"name": "lam Cen Nébuleuse",
+"name": "Nébuleuse de Lambda Centauri",
 "designation": "IC 2944",
 "type": "sfr",
 "mag": 4.1,
@@ -2006,7 +2006,7 @@
 "dec": -24.9542,
 "con": "CMa",
 "instrument": "oeil-nu",
-"description": "Amas ouvert de magnitude 4.1 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 4.1 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -2026,7 +2026,7 @@
 },
 {
 "id": "NGC 1981",
-"name": "Upper Sword",
+"name": "Épée d’Orion (partie haute)",
 "designation": "NGC 1981",
 "type": "sfr",
 "mag": 4.2,
@@ -2109,14 +2109,14 @@
 "dim": "24x24",
 "ra": 279.7146,
 "dec": 5.4622,
-"con": "Se2",
+"con": "Ser",
 "instrument": "oeil-nu",
-"description": "Amas ouvert de magnitude 4.6 dans la constellation Se2. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 4.6 dans la constellation Serpent. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
 "id": "NGC 1499",
-"name": "California Nébuleuse",
+"name": "Nébuleuse de la Californie",
 "designation": "NGC 1499",
 "type": "sfr",
 "mag": 4.6,
@@ -2161,7 +2161,7 @@
 },
 {
 "id": "IC 4604",
-"name": "rho Oph Nébuleuse",
+"name": "Nébuleuse de Rho Ophiuchi",
 "designation": "IC 4604",
 "type": "sfr",
 "mag": 4.7,
@@ -2231,7 +2231,7 @@
 "dec": -60.4314,
 "con": "TrA",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 5.1 dans la constellation Triangle Austral. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 5.1 dans la constellation Triangle Austral. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -2266,7 +2266,7 @@
 },
 {
 "id": "NGC 3766",
-"name": "Pearl Amas",
+"name": "Amas de la Perle",
 "designation": "NGC 3766",
 "type": "oc",
 "mag": 5.3,
@@ -2326,7 +2326,7 @@
 },
 {
 "id": "NGC 6087",
-"name": "S Nor Amas",
+"name": "Amas de S Normae",
 "designation": "NGC 6087",
 "type": "oc",
 "mag": 5.4,
@@ -2386,7 +2386,7 @@
 },
 {
 "id": "NGC 2238",
-"name": "Rosette Nébuleuse",
+"name": "Nébuleuse de la Rosette",
 "designation": "NGC 2238",
 "type": "sfr",
 "mag": 5.6,
@@ -2456,7 +2456,7 @@
 "dec": -10.7958,
 "con": "Sct",
 "instrument": "jumelles",
-"description": "Nébuleuse par réflexion de magnitude 5.7 dans la constellation Écu de Sobieski. Un nuage de poussière qui réfléchit la lumière d'étoiles voisines, à surface très faible.",
+"description": "Nébuleuse par réflexion de magnitude 5.7 dans la constellation Écu de Sobieski. Un nuage de poussière qui réfléchit la lumière d'étoiles voisines, à surface très faible.",
 "catalog": "NGC/IC"
 },
 {
@@ -2566,7 +2566,7 @@
 },
 {
 "id": "IC 4703",
-"name": "Eagle Nébuleuse",
+"name": "Nébuleuse de l’Aigle (IC 4703)",
 "designation": "IC 4703",
 "type": "sfr",
 "mag": 6.0,
@@ -2574,14 +2574,14 @@
 "dim": "5x5",
 "ra": 274.7343,
 "dec": -13.8454,
-"con": "Se2",
+"con": "Ser",
 "instrument": "jumelles",
-"description": "Nébuleuse diffuse de magnitude 6.0 dans la constellation Se2. Un nuage de gaz où naissent des étoiles ; un filtre UHC révèle ses volutes.",
+"description": "Nébuleuse diffuse de magnitude 6.0 dans la constellation Serpent. Un nuage de gaz où naissent des étoiles ; un filtre UHC révèle ses volutes.",
 "catalog": "NGC/IC"
 },
 {
 "id": "NGC 2301",
-"name": "Great Bird Amas",
+"name": "Amas du Grand Oiseau",
 "designation": "NGC 2301",
 "type": "oc",
 "mag": 6.0,
@@ -2649,9 +2649,9 @@
 "dim": "6x6",
 "ra": 274.0903,
 "dec": -15.0152,
-"con": "Se2",
+"con": "Ser",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 6.0 dans la constellation Se2. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 6.0 dans la constellation Serpent. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -2771,7 +2771,7 @@
 "dec": 28.2827,
 "con": "Vul",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 6.3 dans la constellation Petit Renard. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 6.3 dans la constellation Petit Renard. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -2921,7 +2921,7 @@
 "dec": -25.6889,
 "con": "CMa",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 6.5 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 6.5 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -2979,9 +2979,9 @@
 "dim": "10x10",
 "ra": 274.5123,
 "dec": -12.2431,
-"con": "Se2",
+"con": "Ser",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 6.5 dans la constellation Se2. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 6.5 dans la constellation Serpent. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -3091,7 +3091,7 @@
 },
 {
 "id": "NGC 6960",
-"name": "Veil Nébuleuse",
+"name": "Dentelles du Cygne (ouest)",
 "designation": "NGC 6960",
 "type": "snr",
 "mag": 6.6,
@@ -3106,7 +3106,7 @@
 },
 {
 "id": "NGC 6992",
-"name": "Eastern Veil",
+"name": "Dentelles du Cygne (est)",
 "designation": "NGC 6992",
 "type": "snr",
 "mag": 6.6,
@@ -3121,7 +3121,7 @@
 },
 {
 "id": "NGC 6995",
-"name": "Eastern Veil",
+"name": "Dentelles du Cygne (sud-est)",
 "designation": "NGC 6995",
 "type": "snr",
 "mag": 6.6,
@@ -3331,7 +3331,7 @@
 },
 {
 "id": "NGC 7023",
-"name": "Iris Nébuleuse",
+"name": "Nébuleuse de l’Iris",
 "designation": "NGC 7023",
 "type": "sfr",
 "mag": 6.8,
@@ -3391,7 +3391,7 @@
 },
 {
 "id": "NGC 4609",
-"name": "Coalsack Amas",
+"name": "Amas du Sac à charbon",
 "designation": "NGC 4609",
 "type": "oc",
 "mag": 6.9,
@@ -3401,7 +3401,7 @@
 "dec": -62.9958,
 "con": "Cru",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 6.9 dans la constellation Croix du Sud. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 6.9 dans la constellation Croix du Sud. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -3511,7 +3511,7 @@
 },
 {
 "id": "NGC 6888",
-"name": "Crescent Nébuleuse",
+"name": "Nébuleuse du Croissant",
 "designation": "NGC 6888",
 "type": "sfr",
 "mag": 7.0,
@@ -3581,12 +3581,12 @@
 "dec": 23.2999,
 "con": "Vul",
 "instrument": "jumelles",
-"description": "Nébuleuse diffuse de magnitude 7.1 dans la constellation Petit Renard. Un nuage de gaz où naissent des étoiles ; un filtre UHC révèle ses volutes.",
+"description": "Nébuleuse diffuse de magnitude 7.1 dans la constellation Petit Renard. Un nuage de gaz où naissent des étoiles ; un filtre UHC révèle ses volutes.",
 "catalog": "NGC/IC"
 },
 {
 "id": "IC 5146",
-"name": "Cocoon Nébuleuse",
+"name": "Nébuleuse du Cocon",
 "designation": "IC 5146",
 "type": "sfr",
 "mag": 7.2,
@@ -3616,7 +3616,7 @@
 },
 {
 "id": "NGC 2070",
-"name": "30 Dor Amas",
+"name": "Amas de la Tarentule (30 Doradus)",
 "designation": "NGC 2070",
 "type": "sfr",
 "mag": 7.2,
@@ -3646,7 +3646,7 @@
 },
 {
 "id": "NGC 2360",
-"name": "Caroline's Amas",
+"name": "Amas de Caroline",
 "designation": "NGC 2360",
 "type": "oc",
 "mag": 7.2,
@@ -3656,7 +3656,7 @@
 "dec": -15.6413,
 "con": "CMa",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 7.2 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 7.2 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -3911,12 +3911,12 @@
 "dec": -43.71583,
 "con": "CrA",
 "instrument": "jumelles",
-"description": "Amas globulaire de magnitude 7.3 dans la constellation Couronne Australe. Une boule d'étoiles serrée : le télescope commence à la résoudre en étoiles individuelles à fort grossissement.",
+"description": "Amas globulaire de magnitude 7.3 dans la constellation Couronne Australe. Une boule d'étoiles serrée : le télescope commence à la résoudre en étoiles individuelles à fort grossissement.",
 "catalog": "NGC/IC"
 },
 {
 "id": "NGC 6819",
-"name": "Foxhead Amas",
+"name": "Amas de la Tête de renard",
 "designation": "NGC 6819",
 "type": "oc",
 "mag": 7.3,
@@ -3931,7 +3931,7 @@
 },
 {
 "id": "NGC 7293",
-"name": "de l'Hélice Nébuleuse",
+"name": "Nébuleuse de l’Hélice",
 "designation": "NGC 7293",
 "type": "pn",
 "mag": 7.3,
@@ -3971,7 +3971,7 @@
 "dec": -21.0199,
 "con": "CMa",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 7.4 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 7.4 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -4031,7 +4031,7 @@
 "dec": -61.2501,
 "con": "Cru",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 7.4 dans la constellation Croix du Sud. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 7.4 dans la constellation Croix du Sud. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -4046,7 +4046,7 @@
 "dec": -61.8704,
 "con": "Cru",
 "instrument": "jumelles",
-"description": "Amas ouvert de magnitude 7.4 dans la constellation Croix du Sud. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 7.4 dans la constellation Croix du Sud. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -4171,7 +4171,7 @@
 },
 {
 "id": "IC 5070",
-"name": "Pelican Nébuleuse",
+"name": "Nébuleuse du Pélican",
 "designation": "IC 5070",
 "type": "sfr",
 "mag": 7.6,
@@ -4406,12 +4406,12 @@
 "dec": -13.1937,
 "con": "CMa",
 "instrument": "petit-telescope",
-"description": "Amas ouvert de magnitude 7.7 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 7.7 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
 "id": "NGC 3242",
-"name": "Jupiter's Ghost Nébuleuse",
+"name": "Nébuleuse du Fantôme de Jupiter",
 "designation": "NGC 3242",
 "type": "pn",
 "mag": 7.7,
@@ -4421,7 +4421,7 @@
 "dec": -18.64271,
 "con": "Hya",
 "instrument": "petit-telescope",
-"description": "Nébuleuse planétaire de magnitude 7.7 dans la constellation Hydre Femelle. Une bulle de gaz éjectée par une étoile mourante ; un filtre OIII augmente nettement le contraste.",
+"description": "Nébuleuse planétaire de magnitude 7.7 dans la constellation Hydre Femelle. Une bulle de gaz éjectée par une étoile mourante ; un filtre OIII augmente nettement le contraste.",
 "catalog": "NGC/IC"
 },
 {
@@ -4526,7 +4526,7 @@
 "dec": -8.2208,
 "con": "Sct",
 "instrument": "petit-telescope",
-"description": "Amas ouvert de magnitude 7.8 dans la constellation Écu de Sobieski. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 7.8 dans la constellation Écu de Sobieski. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -4616,7 +4616,7 @@
 "dec": -21.8841,
 "con": "CMa",
 "instrument": "petit-telescope",
-"description": "Amas ouvert de magnitude 7.9 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 7.9 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -4676,7 +4676,7 @@
 "dec": 23.1001,
 "con": "Vul",
 "instrument": "petit-telescope",
-"description": "Amas ouvert de magnitude 7.9 dans la constellation Petit Renard. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 7.9 dans la constellation Petit Renard. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {
@@ -4706,7 +4706,7 @@
 "dec": -13.2634,
 "con": "CMa",
 "instrument": "petit-telescope",
-"description": "Amas ouvert de magnitude 8.0 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
+"description": "Amas ouvert de magnitude 8.0 dans la constellation Grand Chien. Un semis d'étoiles jeunes, superbe à faible grossissement et grand champ.",
 "catalog": "NGC/IC"
 },
 {

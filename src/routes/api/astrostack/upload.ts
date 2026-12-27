@@ -1,37 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { authenticateRequest, createAdminClient, noStoreJson } from "@/lib/api-auth.server";
+import {
+  contributionMetadataSchema,
+  MAX_FRAME_BYTES,
+} from "@/features/astrostack/domain/contribution-metadata";
+import {
+  authenticateRequest,
+  createAdminClient,
+  noStoreJson,
+  withDatabase,
+} from "@/lib/api-auth.server";
 
-const schema = z.object({
+const schema = contributionMetadataSchema.extend({
   storage_path: z.string().min(10).max(800),
   original_filename: z.string().min(1).max(255),
-  file_size_bytes: z
-    .number()
-    .int()
-    .positive()
-    .max(5 * 1024 * 1024 * 1024),
-  object_id: z.string().min(1).max(50),
-  frame_type: z.enum(["light", "dark", "flat", "bias"]),
-  licence_code: z.enum(["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"]),
-  telescope: z.string().max(200).optional(),
-  camera: z.string().max(200).optional(),
-  focal_length_mm: z.number().positive().max(100_000).optional(),
-  aperture_mm: z.number().positive().max(20_000).optional(),
-  pixel_size_um: z.number().positive().max(100).optional(),
-  exposure_s: z.number().positive().max(86_400).optional(),
-  gain: z.number().int().min(0).max(1_000_000).optional(),
-  temperature_c: z.number().min(-273.15).max(200).optional(),
-  filter_name: z.string().max(80).optional(),
-  binning: z.number().int().min(1).max(8).optional(),
-  latitude: z.number().min(-90).max(90).optional(),
-  longitude: z.number().min(-180).max(180).optional(),
-  captured_at: z.string().datetime().optional(),
+  file_size_bytes: z.number().int().positive().max(MAX_FRAME_BYTES),
 });
 
 export const Route = createFileRoute("/api/astrostack/upload")({
   server: {
     handlers: {
-      POST: async ({ request }) => {
+      POST: withDatabase(async ({ request }) => {
         const user = await authenticateRequest(request);
         if (!user) return noStoreJson({ error: "Authentification requise." }, { status: 401 });
         const parsed = schema.safeParse(await request.json().catch(() => null));
@@ -42,7 +31,10 @@ export const Route = createFileRoute("/api/astrostack/upload")({
           );
         }
         const input = parsed.data;
-        if (!input.storage_path.startsWith(`${user.id}/`)) {
+        if (
+          !input.storage_path.startsWith(`${user.id}/`) ||
+          input.storage_path.split("/").includes("..")
+        ) {
           return noStoreJson({ error: "Chemin Storage interdit." }, { status: 403 });
         }
         const admin = createAdminClient();
@@ -111,7 +103,7 @@ export const Route = createFileRoute("/api/astrostack/upload")({
           );
         }
         return noStoreJson({ upload, replayed: false }, { status: 201 });
-      },
+      }),
     },
   },
 });

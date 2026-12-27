@@ -43,6 +43,24 @@ describe("sky coverage maps", () => {
     expect(moc.coverageOf({ order: 11, index: 12 * 4 ** 11 - 1 })).toBe("full");
   });
 
+  it("never lists the same sky twice when fine zones share a coarse cell", () => {
+    const moc = SkyMoc.fromCells([
+      { order: 9, index: 1 },
+      { order: 9, index: 14 },
+      { order: 9, index: 17 },
+      { order: 9, index: 64 },
+    ]);
+    const cells = moc.toCells(7);
+    // Cellules 0, 1 et 4 d'ordre 7 : chacune une seule fois, sans parent superposé.
+    expect(cells).toEqual([
+      { order: 7, index: 0 },
+      { order: 7, index: 1 },
+      { order: 7, index: 4 },
+    ]);
+    const total = cells.reduce((sum, { order }) => sum + 1 / (12 * 4 ** order), 0);
+    expect(SkyMoc.fromCells(cells).skyFraction).toBeCloseTo(total, 12);
+  });
+
   it("merges four sibling cells into their parent", () => {
     const moc = SkyMoc.fromCells([8, 9, 10, 11].map((index) => ({ order: 4, index })));
     expect(moc.toCells(9)).toEqual([{ order: 3, index: 2 }]);

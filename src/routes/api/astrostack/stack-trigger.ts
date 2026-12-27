@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { authenticateRequest, createAdminClient, noStoreJson } from "@/lib/api-auth.server";
+import {
+  authenticateRequest,
+  createAdminClient,
+  noStoreJson,
+  withDatabase,
+} from "@/lib/api-auth.server";
 
 /**
  * Le déclenchement reste exposé afin que le client reçoive une erreur explicite
@@ -10,7 +15,7 @@ import { authenticateRequest, createAdminClient, noStoreJson } from "@/lib/api-a
 export const Route = createFileRoute("/api/astrostack/stack-trigger")({
   server: {
     handlers: {
-      POST: async ({ request }) => {
+      POST: withDatabase(async ({ request }) => {
         const user = await authenticateRequest(request);
         if (!user) return noStoreJson({ error: "Authentification requise." }, { status: 401 });
         const input = z
@@ -40,7 +45,7 @@ export const Route = createFileRoute("/api/astrostack/stack-trigger")({
           );
         }
         return noStoreJson({ job: data }, { status: 202 });
-      },
+      }),
     },
   },
 });
