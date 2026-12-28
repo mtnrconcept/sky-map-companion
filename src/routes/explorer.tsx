@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/select";
 
 export const Route = createFileRoute("/explorer")({
+  // Tout dépend de l'heure et du lieu de la personne, que le serveur ignore.
+  ssr: false,
   head: () => ({
     meta: [
       { title: "Explorer le ciel — recherche et événements astronomiques" },

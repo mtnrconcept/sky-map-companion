@@ -1,11 +1,9 @@
 import { z } from "zod";
 import { stopBilling } from "@/features/billing/server/billing.server";
 import { authenticateRequest, createAdminClient, noStoreJson } from "@/lib/api-auth.server";
+import { DELETE_CONFIRMATION } from "../domain/deletion";
 
 type Admin = ReturnType<typeof createAdminClient>;
-
-/** Mot à recopier pour confirmer : un clic ne suffit pas à tout effacer. */
-export const DELETE_CONFIRMATION = "SUPPRIMER";
 
 const PRIVATE_BUCKETS = ["user-images", "astro-raw", "cosmos-evidence"] as const;
 

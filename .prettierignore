@@ -9,5 +9,7 @@ routeTree.gen.ts
 # Written by scripts/deep-sky.
 src/features/mosaic/data/deep-sky.json
 scripts/deep-sky/pictures.json
+# Built from GeoNames, see src/features/places/places.ts.
+src/features/places/cities.json
 # Exported from the local database.
 scripts/local/cells/index.json

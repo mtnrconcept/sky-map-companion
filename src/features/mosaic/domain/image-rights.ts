@@ -1,4 +1,5 @@
-import { DEEP_SLOTS, type LayerSlot } from "./layer-plan";
+import { SITE_IS_COMMERCIAL } from "@/config/site";
+import { DEEP_SLOTS, LAYER_ORDER, type LayerSlot } from "./layer-plan";
 
 /**
  * Whose images the map shows, and under which terms. Checked on the official
@@ -21,8 +22,12 @@ export interface ImageRights {
 /**
  * What the map is allowed to show. Taking "unclear" out of this list removes
  * every image without a written licence at once; nothing else is needed.
+ * Selling subscriptions is a commercial use: only open images remain then.
  */
-export const SHOWN_RIGHTS: readonly RightsStatus[] = ["open", "non-commercial", "unclear"];
+export function shownRights(commercial: boolean): readonly RightsStatus[] {
+  return commercial ? ["open"] : ["open", "non-commercial", "unclear"];
+}
+export const SHOWN_RIGHTS = shownRights(SITE_IS_COMMERCIAL);
 
 const EUCLID_LICENCE = "CC BY-NC 3.0 IGO";
 
@@ -42,24 +47,34 @@ const PAN_STARRS: ImageRights = {
   status: "open",
 };
 
+const DSS2: ImageRights = {
+  credit: "Digitized Sky Survey, STScI/NASA, couleurs CDS",
+  creditUrl: "https://archive.stsci.edu/publishing/data-use",
+  licence: "CC BY-NC-SA 4.0",
+  status: "non-commercial",
+};
+
 const RIGHTS: ReadonlyMap<LayerSlot, readonly ImageRights[]> = new Map<
   LayerSlot,
   readonly ImageRights[]
 >([
   [
-    "dss2",
+    "gaia",
     [
       {
-        credit: "Digitized Sky Survey, STScI/NASA, couleurs CDS",
-        creditUrl: "https://archive.stsci.edu/publishing/data-use",
-        licence: "CC BY-NC-SA 4.0",
-        status: "non-commercial",
+        credit: "ESA/Gaia/DPAC, S. Moreira et A. Moitinho (Université de Lisbonne)",
+        creditUrl: "https://doi.org/10.5270/esa-qa4lep3",
+        licence: "CC BY-SA 3.0 IGO",
+        status: "open",
       },
     ],
   ],
+  ["dss2", [DSS2]],
   [
     "dss2-sharp",
     [
+      // Its stars are laid over DSS2, whose colours remain.
+      DSS2,
       PAN_STARRS,
       {
         credit: "Legacy Surveys / D. Lang (Perimeter Institute)",
@@ -172,6 +187,9 @@ export function mayShow(
 ): boolean {
   return (RIGHTS.get(slot) ?? []).every(({ status }) => accepted.includes(status));
 }
+
+/** Every layer of the map that this site is allowed to show. */
+export const SHOWN_SLOTS = LAYER_ORDER.filter((slot) => slot !== "deep" && mayShow(slot));
 
 /** Credits of the layers on screen, once each. "deep" holds all the deep images. */
 export function creditsOf(slots: readonly LayerSlot[]): ImageRights[] {

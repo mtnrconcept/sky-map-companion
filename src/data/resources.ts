@@ -1,4 +1,6 @@
 // Données de la section Ressources (extraites de la page pour être partagées entre sous-pages).
+import type { PictureName } from "./resource-pictures";
+
 export interface Tutorial {
   level: string;
   title: string;
@@ -802,65 +804,55 @@ export interface LinkItem {
   url: string;
 }
 
-/** Banque d'images Wikimedia Commons réutilisée (le cache react-query évite les requêtes doublons). */
-const IMAGE_POOL = [
-  "Milky Way night sky panorama",
-  "Orion Nebula Hubble",
-  "Andromeda Galaxy astrophotography",
-  "Pleiades star cluster",
-  "Moon craters telescope photograph",
-  "Saturn Cassini photograph",
-  "Jupiter Great Red Spot",
-  "Total solar eclipse corona",
-  "Star trails long exposure night",
-  "Aurora borealis night sky",
-  "Observatory dome night stars",
-  "Amateur telescope night observing",
-  "Eagle Nebula pillars of creation",
-  "Horsehead Nebula",
-  "Whirlpool Galaxy M51",
-  "Comet NEOWISE 2020",
-  "Perseid meteor shower night",
-  "Lagoon Nebula M8",
-  "Ring Nebula M57",
-  "Globular cluster Messier 13",
+const PICTURE_POOL: readonly PictureName[] = [
+  "voie-lactee",
+  "orion",
+  "andromede",
+  "pleiades",
+  "saturne",
+  "files",
+  "observatoire",
+  "aigle",
+  "cheval",
+  "tourbillon",
+  "comete",
+  "meteores",
+  "lagune",
+  "lyre",
 ];
 
-function poolFor(seed: string) {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  return IMAGE_POOL[h % IMAGE_POOL.length]!;
-}
-
-const KEYWORD_IMAGES: [RegExp, string][] = [
-  [/lune|lunaire|moon/i, "Moon craters telescope photograph"],
-  [/solaire|soleil|éclipse/i, "Total solar eclipse corona"],
-  [/planétaire|planet|jupiter|saturne|mars/i, "Saturn Cassini photograph"],
-  [/filé|time-?lapse|star ?trail/i, "Star trails long exposure night"],
-  [/voie lactée|milky|grand-angle|500/i, "Milky Way night sky panorama"],
-  [/météore|meteor|essaim/i, "Perseid meteor shower night"],
-  [/comète|comet/i, "Comet NEOWISE 2020"],
-  [/nébuleuse|bande étroite|hα|narrowband/i, "Orion Nebula Hubble"],
-  [/galaxie|galaxy|ciel profond|deep ?sky|empilement|stack/i, "Andromeda Galaxy astrophotography"],
-  [/dobson|newton|télescope|telescope|maksutov|lunette/i, "Amateur telescope night observing"],
-  [/monture|trépied|goto|harmonique/i, "Equatorial mount telescope"],
-  [/oculaire|barlow|renvoi/i, "Telescope eyepiece"],
-  [/caméra|camera|autoguidage|capteur/i, "CCD astronomy camera"],
-  [/filtre|filter/i, "Optical filter astronomy"],
-  [/jumelle|binocular/i, "Binoculars astronomy"],
-  [/livre|atlas|carte|planisphère/i, "Star chart atlas antique"],
-  [/accessoire|lampe|batterie|valise|bahtinov|chercheur/i, "Observatory dome night stars"],
-  [/météo|nuage|seeing|pollution/i, "Night sky light pollution map"],
-  [/youtube|chaîne|vidéo/i, "Astrophotographer with camera at night"],
-  [/forum|communauté|club|association/i, "Star party amateur astronomers"],
-  [/logiciel|traitement|siril|pixinsight|stack/i, "Astronomy software screenshot"],
+const KEYWORD_PICTURES: readonly [RegExp, PictureName][] = [
+  [/lune|lunaire|moon/i, "lune"],
+  [/solaire|soleil|éclipse/i, "eclipse"],
+  [/planétaire|planet|jupiter|saturne|mars/i, "saturne"],
+  [/filé|time-?lapse|star ?trail/i, "files"],
+  [/voie lactée|milky|grand-angle|500/i, "voie-lactee"],
+  [/météore|meteor|essaim/i, "meteores"],
+  [/comète|comet/i, "comete"],
+  [/nébuleuse|bande étroite|hα|narrowband/i, "orion"],
+  [/galaxie|galaxy|ciel profond|deep ?sky|empilement|stack/i, "andromede"],
+  [/dobson|newton|télescope|telescope|maksutov|lunette/i, "telescope"],
+  [/monture|trépied|goto|harmonique/i, "monture"],
+  [/oculaire|barlow|renvoi/i, "telescope"],
+  [/caméra|camera|autoguidage|capteur/i, "camera"],
+  [/filtre|filter/i, "filtre"],
+  [/jumelle|binocular/i, "jumelles"],
+  [/livre|atlas|carte|planisphère/i, "atlas"],
+  [/accessoire|lampe|batterie|valise|bahtinov|chercheur/i, "observatoire"],
+  [/météo|nuage|seeing|pollution/i, "pollution"],
+  [/youtube|chaîne|vidéo/i, "photographe"],
+  [/forum|communauté|club|association/i, "rencontre"],
+  [/logiciel|traitement|siril|pixinsight/i, "logiciel"],
 ];
 
-/** Requête d'image illustrant n'importe quelle carte (tutoriel, matériel, lien…). */
-export function imageQuery(...parts: string[]) {
+/** Photo qui illustre une carte (tutoriel, matériel, lien…), d'après ses mots. */
+export function pictureFor(...parts: string[]): PictureName {
   const text = parts.filter(Boolean).join(" ");
-  for (const [re, q] of KEYWORD_IMAGES) if (re.test(text)) return q;
-  return poolFor(text);
+  const match = KEYWORD_PICTURES.find(([pattern]) => pattern.test(text));
+  if (match) return match[1];
+  let hash = 0;
+  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return PICTURE_POOL[hash % PICTURE_POOL.length]!;
 }
 
 export interface ResourceCategory {
@@ -869,7 +861,7 @@ export interface ResourceCategory {
   title: string;
   blurb: string;
   count: string;
-  image: string;
+  picture: PictureName;
 }
 
 export const CATEGORIES: ResourceCategory[] = [
@@ -880,7 +872,7 @@ export const CATEGORIES: ResourceCategory[] = [
     blurb:
       "Guides pas à pas du premier cliché lunaire au ciel profond en bande étroite : matériel, étapes, réglages exacts et erreurs à éviter.",
     count: `${TUTORIALS.length} guides détaillés`,
-    image: "Astrophotographer with camera at night",
+    picture: "photographe",
   },
   {
     slug: "materiel",
@@ -889,7 +881,7 @@ export const CATEGORIES: ResourceCategory[] = [
     blurb:
       "Catalogue par rayon : télescopes, montures, oculaires, caméras, filtres, jumelles, accessoires de terrain et livres, avec ordres de prix réels.",
     count: `${GEAR.length} rayons · ${GEAR.reduce((n, g) => n + g.items.length, 0)} références`,
-    image: "Amateur telescope night observing",
+    picture: "telescope",
   },
   {
     slug: "logiciels",
@@ -898,7 +890,7 @@ export const CATEGORIES: ResourceCategory[] = [
     blurb:
       "Capture, empilement, traitement et autoguidage — l'essentiel est gratuit et open source.",
     count: `${SOFTWARE.length} logiciels`,
-    image: "Astronomy software screenshot",
+    picture: "logiciel",
   },
   {
     slug: "planification",
@@ -907,7 +899,7 @@ export const CATEGORIES: ResourceCategory[] = [
     blurb:
       "Prévisions de seeing, cartes de pollution lumineuse, éphémérides officielles et planificateurs de cibles.",
     count: `${PLANNING.length} outils`,
-    image: "Night sky light pollution map",
+    picture: "pollution",
   },
   {
     slug: "communaute",
@@ -916,7 +908,7 @@ export const CATEGORIES: ResourceCategory[] = [
     blurb:
       "Les sites de référence francophones et internationaux, les forums actifs et les galeries d'images.",
     count: `${BLOGS.length} sites`,
-    image: "Star party amateur astronomers",
+    picture: "rencontre",
   },
   {
     slug: "videos",
@@ -925,7 +917,7 @@ export const CATEGORIES: ResourceCategory[] = [
     blurb:
       "Les meilleures chaînes YouTube d'astronomie et d'astrophoto, en français et en anglais.",
     count: `${VIDEOS.length} chaînes`,
-    image: "Milky Way night sky panorama",
+    picture: "voie-lactee",
   },
 ];
 

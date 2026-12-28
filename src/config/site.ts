@@ -13,10 +13,14 @@ export interface Publisher {
   email: string;
   /** Numéro d'entreprise et de TVA, s'il y en a. */
   registration: string;
+  /** Médiateur de la consommation, obligatoire pour vendre depuis la France. */
+  mediator: string;
 }
 
 export const SITE_NAME = "Sky Map Companion";
 export const SITE_AUTHOR = "Raphaël Barman";
+/** Âge à partir duquel une personne peut ouvrir un compte seule. */
+export const MINIMUM_AGE = 16;
 /** À changer dès que les conditions changent : l'accord porte sur une version. */
 export const TERMS_VERSION = "2026-12-28";
 
@@ -31,6 +35,7 @@ export function readPublisher(settings: Settings): Publisher {
     country: read("VITE_PUBLISHER_COUNTRY"),
     email: read("VITE_PUBLISHER_EMAIL"),
     registration: read("VITE_PUBLISHER_REGISTRATION"),
+    mediator: read("VITE_PUBLISHER_MEDIATOR"),
   };
 }
 
@@ -41,6 +46,10 @@ export function missingPublisherDetails(publisher: Publisher): string[] {
   if (!publisher.country) missing.push("pays (VITE_PUBLISHER_COUNTRY)");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(publisher.email)) {
     missing.push("e-mail de contact (VITE_PUBLISHER_EMAIL)");
+  }
+  if (publisher.country.toLowerCase() === "france") {
+    if (!publisher.registration) missing.push("numéro SIRET (VITE_PUBLISHER_REGISTRATION)");
+    if (!publisher.mediator) missing.push("médiateur (VITE_PUBLISHER_MEDIATOR)");
   }
   return missing;
 }

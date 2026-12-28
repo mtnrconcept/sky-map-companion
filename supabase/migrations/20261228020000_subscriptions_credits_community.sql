@@ -239,6 +239,20 @@ revoke insert, update, delete on public.profiles from anon, authenticated;
 grant insert (id, display_name), update (display_name, bio, location, avatar_path, mosaic_anonymous)
   on public.profiles to authenticated;
 
+-- Accord donné après coup : connexion par Google, ou nouvelle version des conditions.
+create or replace function public.accept_terms(p_version text)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.profiles
+  set terms_version = left(p_version, 20), terms_accepted_at = now()
+  where id = auth.uid();
+$$;
+revoke all on function public.accept_terms(text) from public, anon;
+grant execute on function public.accept_terms(text) to authenticated;
+
 -- ---------------------------------------------------------------------------
 -- 3. Communauté : compteurs, noms, masquage et limites
 -- ---------------------------------------------------------------------------

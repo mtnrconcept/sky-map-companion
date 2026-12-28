@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DSS2_HIPS_MIRRORS, resolveHealthyDss2Mirror } from "./hips-health";
+import { DSS2_HIPS_MIRRORS, gaiaMapIsHealthy, resolveHealthyDss2Mirror } from "./hips-health";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -41,5 +41,23 @@ describe("all-sky HiPS mirror selection", () => {
       url: DSS2_HIPS_MIRRORS[1],
       verified: true,
     });
+  });
+
+  it("accepts the Gaia map only under its own name and with a readable tile", async () => {
+    const serve = (creator: string, tileStatus: number) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          url.endsWith("/properties")
+            ? new Response(`creator_did = ivo://${creator}\nhips_tile_format = png`)
+            : new Response("png", { status: url.endsWith("Npix0.png") ? tileStatus : 404 }),
+        ),
+      );
+    serve("ESAVO/P/GAIA/DR4-RGB", 200);
+    expect(await gaiaMapIsHealthy()).toBe(true);
+    serve("ESAVO/P/GAIA/DR4-RGB", 503);
+    expect(await gaiaMapIsHealthy()).toBe(false);
+    serve("CDS/P/DSS2/color", 200);
+    expect(await gaiaMapIsHealthy()).toBe(false);
   });
 });

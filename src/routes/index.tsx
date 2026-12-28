@@ -1,10 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { MapPin, Moon, Clock, LocateFixed, Sparkles } from "lucide-react";
+import { Moon, Clock, LocateFixed, Sparkles } from "lucide-react";
 import { SkyCanvas } from "@/components/SkyCanvas";
 import { ObjectPanel } from "@/components/ObjectPanel";
 import { AppNav } from "@/components/AppNav";
-
+import { PlaceButton } from "@/features/places/PlaceButton";
 import { useSky } from "@/lib/sky-store";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -31,17 +31,8 @@ export const Route = createFileRoute("/")({
 });
 
 function SkyPage() {
-  const {
-    location,
-    geolocate,
-    geoStatus,
-    date,
-    offsetMinutes,
-    setOffsetMinutes,
-    resetToNow,
-    nightMode,
-    toggleNightMode,
-  } = useSky();
+  const { date, offsetMinutes, setOffsetMinutes, resetToNow, nightMode, toggleNightMode } =
+    useSky();
   const { user } = useAuth();
   const [compass, setCompass] = useState(false);
 
@@ -58,19 +49,14 @@ function SkyPage() {
           <AppNav compact />
         </div>
 
-        <button
-          onClick={geolocate}
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 font-mono text-xs text-muted-foreground hover:bg-accent"
-        >
-          <MapPin className="size-3.5" />
-          {location.name} {location.latitude.toFixed(2)}°, {location.longitude.toFixed(2)}°
-          {geoStatus === "pending" ? " …" : ""}
-        </button>
+        <PlaceButton />
         <Button
           size="sm"
           variant={compass ? "default" : "ghost"}
           onClick={() => setCompass((v) => !v)}
           title="Boussole"
+          aria-label="Boussole"
+          aria-pressed={compass}
         >
           <LocateFixed className="size-4" />
         </Button>
@@ -79,11 +65,13 @@ function SkyPage() {
           variant={nightMode ? "default" : "ghost"}
           onClick={toggleNightMode}
           title="Mode nuit"
+          aria-label="Mode nuit"
+          aria-pressed={nightMode}
         >
           <Moon className="size-4" />
         </Button>
         <Button asChild size="sm" variant="secondary">
-          <Link to="/auth">{user ? "Mon compte" : "Se connecter"}</Link>
+          <Link to={user ? "/compte" : "/auth"}>{user ? "Mon compte" : "Se connecter"}</Link>
         </Button>
       </header>
 
@@ -107,7 +95,19 @@ function SkyPage() {
             step={5}
             value={[offsetMinutes]}
             onValueChange={(v) => setOffsetMinutes(v[0] ?? 0)}
+            aria-label="Avancer ou reculer l'heure"
           />
+          <p className="mt-3 flex gap-4 text-xs text-muted-foreground">
+            <Link to="/formules" className="hover:text-foreground">
+              Formules
+            </Link>
+            <Link to="/confidentialite" className="hover:text-foreground">
+              Confidentialité
+            </Link>
+            <Link to="/mentions-legales" className="hover:text-foreground">
+              Mentions légales
+            </Link>
+          </p>
         </div>
         {offsetMinutes !== 0 && (
           <Button size="sm" variant="ghost" onClick={resetToNow}>

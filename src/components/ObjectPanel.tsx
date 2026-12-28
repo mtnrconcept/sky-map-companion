@@ -110,6 +110,11 @@ export function ObjectPanel() {
             <Link to="/auth">Se connecter pour enregistrer</Link>
           </Button>
         )}
+        <Button asChild variant="ghost" size="sm" className="mt-2 w-full">
+          <Link to="/communaute" search={{ onglet: "photos", objet: object.key }}>
+            Photos des membres
+          </Link>
+        </Button>
       </div>
     </div>
   );

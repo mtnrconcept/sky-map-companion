@@ -1,10 +1,14 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { Mic, MicOff, Compass, Volume2, VolumeX, Telescope } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/AppNav";
+import { AI_LIMITS } from "@/features/billing/domain/ai-costs";
+import { CREDITS_KEY, useCredits } from "@/features/billing/hooks";
+import { authHeaders, parseApiError } from "@/lib/api-client";
 import { useSky } from "@/lib/sky-store";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -76,7 +80,37 @@ interface SpeechRecognitionWindow extends Window {
   webkitSpeechRecognition?: SpeechRecognitionConstructor;
 }
 
+/** Ce qui ferme la conversation : pas de formule, ou plus de crédits. */
+function ClosedNotice({ signedIn, renewsAt }: { signedIn: boolean; renewsAt: string | null }) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm">
+      <p className="max-w-md">
+        {renewsAt
+          ? `Vous avez utilisé tous vos crédits. Les prochains arrivent le ${new Date(renewsAt).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}.`
+          : "Vega utilise une intelligence artificielle payante : elle fait partie des formules. Tout le reste du site est gratuit."}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {!signedIn && (
+          <Button asChild size="sm" variant="outline">
+            <Link to="/auth" search={{ retour: "/assistant" }}>
+              Se connecter
+            </Link>
+          </Button>
+        )}
+        <Button asChild size="sm">
+          <Link to={renewsAt ? "/compte" : "/formules"}>
+            {renewsAt ? "Voir mon abonnement" : "Voir les formules"}
+          </Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function AssistantPage() {
+  const queryClient = useQueryClient();
+  const { user, balance, loading: creditsLoading, unavailable } = useCredits();
+  const canAsk = balance?.open === true && balance.remaining > 0;
   const { location, date } = useSky();
   const [heading, setHeading] = useState<number | null>(null);
   const [pitch, setPitch] = useState<number | null>(null);
@@ -94,21 +128,23 @@ function AssistantPage() {
   const { messages, sendMessage, status, error } = useChat({
     transport: new DefaultChatTransport({
       api: "/api/chat",
-      prepareSendMessagesRequest: ({ messages: m }) => ({
+      prepareSendMessagesRequest: async ({ messages: m }) => ({
+        headers: await authHeaders(),
         body: {
           messages: m,
           context: {
             latitude: ctxRef.current.location.latitude,
             longitude: ctxRef.current.location.longitude,
-            locationName: ctxRef.current.location.name,
             dateISO: ctxRef.current.date.toISOString(),
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             heading: ctxRef.current.heading,
             pitch: ctxRef.current.pitch,
           },
         },
       }),
     }),
-    onError: (e) => toast.error(e.message || "L'assistant est indisponible"),
+    onFinish: () => void queryClient.invalidateQueries({ queryKey: [CREDITS_KEY] }),
+    onError: () => void queryClient.invalidateQueries({ queryKey: [CREDITS_KEY] }),
   });
 
   const busy = status === "submitted" || status === "streaming";
@@ -215,7 +251,7 @@ function AssistantPage() {
 
   const submit = (text: string) => {
     const value = text.trim();
-    if (!value || busy) return;
+    if (!value || busy || !canAsk) return;
     setInput("");
     void sendMessage({ text: value });
   };
@@ -252,6 +288,11 @@ function AssistantPage() {
             {speak ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
             Lecture vocale
           </Button>
+          {balance?.open && (
+            <Badge variant="secondary" className="ml-auto">
+              {balance.remaining} crédit{balance.remaining > 1 ? "s" : ""}
+            </Badge>
+          )}
         </div>
 
         <Conversation className="min-h-[45vh] flex-1 rounded-xl border border-border/60 bg-card/30">
@@ -270,7 +311,13 @@ function AssistantPage() {
                 </div>
                 <div className="flex flex-wrap justify-center gap-2">
                   {SUGGESTIONS.map((s) => (
-                    <Button key={s} size="sm" variant="outline" onClick={() => submit(s)}>
+                    <Button
+                      key={s}
+                      size="sm"
+                      variant="outline"
+                      disabled={!canAsk}
+                      onClick={() => submit(s)}
+                    >
                       {s}
                     </Button>
                   ))}
@@ -294,14 +341,25 @@ function AssistantPage() {
               <Shimmer className="px-2 text-sm">Vega consulte le ciel…</Shimmer>
             )}
             {error && (
-              <p className="px-2 text-sm text-destructive">
-                {error.message || "Une erreur est survenue."}
+              <p className="px-2 text-sm text-destructive" role="alert">
+                {parseApiError(error.message).message}
               </p>
             )}
           </ConversationContent>
           <ConversationScrollButton />
         </Conversation>
 
+        {!creditsLoading && !canAsk && !unavailable && (
+          <ClosedNotice
+            signedIn={user !== null}
+            renewsAt={balance?.open ? balance.renewsAt : null}
+          />
+        )}
+        {unavailable && (
+          <p className="mt-3 text-sm text-destructive" role="alert">
+            Vos crédits sont introuvables pour l'instant. Réessayez dans un moment.
+          </p>
+        )}
         <PromptInput
           className="mt-3"
           onSubmit={(_, e) => {
@@ -313,6 +371,9 @@ function AssistantPage() {
             ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            maxLength={AI_LIMITS.questionChars}
+            disabled={!canAsk}
+            aria-label="Votre question"
             placeholder={listening ? "Je vous écoute…" : "Posez votre question sur le ciel…"}
           />
           <PromptInputFooter className="justify-end gap-2">
@@ -321,13 +382,21 @@ function AssistantPage() {
               size="icon-sm"
               variant={listening ? "default" : "ghost"}
               onClick={toggleMic}
+              disabled={!canAsk}
               aria-label="Dictée vocale"
             >
               {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
             </Button>
-            <PromptInputSubmit status={status} disabled={!input.trim() || busy} />
+            <PromptInputSubmit status={status} disabled={!input.trim() || busy || !canAsk} />
           </PromptInputFooter>
         </PromptInput>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Vega est une intelligence artificielle et peut se tromper. Une question coûte 1 crédit.
+          Elle reçoit votre question et votre position à 11 km près.{" "}
+          <Link to="/confidentialite" className="underline">
+            En savoir plus
+          </Link>
+        </p>
       </div>
     </main>
   );

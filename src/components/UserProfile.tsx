@@ -6,49 +6,28 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import { PROFILE_KEY, publicImageUrl, usePublicProfile } from "@/features/community/hooks";
+import { ContentMenu } from "@/features/moderation/components/ContentMenu";
 import { Link } from "@tanstack/react-router";
-
-interface Profile {
-  id: string;
-  display_name: string | null;
-  avatar_url: string | null;
-  bio: string | null;
-  location: string | null;
-  followers_count: number;
-  following_count: number;
-  posts_count: number;
-}
 
 export function UserProfile({ userId }: { userId: string }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isOwnProfile = user?.id === userId;
 
-  const { data: profile, isLoading } = useQuery({
-    queryKey: ["profile", userId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select(
-          "id, display_name, avatar_url, bio, location, followers_count, following_count, posts_count",
-        )
-        .eq("id", userId)
-        .single();
-      if (error) throw error;
-      return data as Profile;
-    },
-  });
+  const { data: profile, isLoading, isError } = usePublicProfile(userId);
 
   const { data: isFollowing } = useQuery({
     queryKey: ["is-following", user?.id, userId],
     queryFn: async () => {
       if (!user) return false;
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("follows")
         .select("id")
         .eq("follower_id", user.id)
         .eq("following_id", userId)
         .maybeSingle();
+      if (error) throw error;
       return !!data;
     },
     enabled: !!user && !isOwnProfile,
@@ -67,20 +46,19 @@ export function UserProfile({ userId }: { userId: string }) {
   const followMutation = useMutation({
     mutationFn: async () => {
       if (!user) throw new Error("Non authentifié");
-      if (isFollowing) {
-        await supabase
-          .from("follows")
-          .delete()
-          .eq("follower_id", user.id)
-          .eq("following_id", userId);
-      } else {
-        await supabase.from("follows").insert({ follower_id: user.id, following_id: userId });
-      }
+      const { error } = isFollowing
+        ? await supabase
+            .from("follows")
+            .delete()
+            .eq("follower_id", user.id)
+            .eq("following_id", userId)
+        : await supabase.from("follows").insert({ follower_id: user.id, following_id: userId });
+      if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["is-following"] });
-      queryClient.invalidateQueries({ queryKey: ["profile", userId] });
-      toast.success(isFollowing ? "Abonnement annulé." : "Vous suivez cet astronome !");
+      queryClient.invalidateQueries({ queryKey: [PROFILE_KEY, userId] });
+      toast.success(isFollowing ? "Vous ne suivez plus ce membre." : "Vous suivez ce membre.");
     },
     onError: () => toast.error("Action impossible."),
   });
@@ -89,7 +67,7 @@ export function UserProfile({ userId }: { userId: string }) {
     return (
       <Card>
         <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          Chargement du profil
+          Chargement…
         </CardContent>
       </Card>
     );
@@ -99,7 +77,7 @@ export function UserProfile({ userId }: { userId: string }) {
     return (
       <Card>
         <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          Profil introuvable.
+          {isError ? "Le profil ne se charge pas." : "Profil introuvable."}
         </CardContent>
       </Card>
     );
@@ -110,7 +88,7 @@ export function UserProfile({ userId }: { userId: string }) {
       <CardContent className="pt-6">
         <div className="flex items-start gap-4">
           <Avatar className="size-16 shrink-0">
-            <AvatarImage src={profile.avatar_url ?? undefined} />
+            <AvatarImage src={publicImageUrl(profile.avatar_path)} alt="" />
             <AvatarFallback className="text-lg">
               <Telescope className="size-7" />
             </AvatarFallback>
@@ -124,31 +102,34 @@ export function UserProfile({ userId }: { userId: string }) {
 
               {isOwnProfile ? (
                 <Button variant="outline" size="sm" className="gap-1.5" asChild>
-                  <Link to="/auth">
+                  <Link to="/compte">
                     <Settings className="size-3.5" />
                     Modifier
                   </Link>
                 </Button>
               ) : user ? (
-                <Button
-                  size="sm"
-                  variant={isFollowing ? "outline" : "default"}
-                  className="gap-1.5"
-                  onClick={() => followMutation.mutate()}
-                  disabled={followMutation.isPending}
-                >
-                  {isFollowing ? (
-                    <>
-                      <UserMinus className="size-3.5" />
-                      Ne plus suivre
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="size-3.5" />
-                      Suivre
-                    </>
-                  )}
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button
+                    size="sm"
+                    variant={isFollowing ? "outline" : "default"}
+                    className="gap-1.5"
+                    onClick={() => followMutation.mutate()}
+                    disabled={followMutation.isPending}
+                  >
+                    {isFollowing ? (
+                      <>
+                        <UserMinus className="size-3.5" />
+                        Ne plus suivre
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="size-3.5" />
+                        Suivre
+                      </>
+                    )}
+                  </Button>
+                  <ContentMenu type="profile" id={userId} own={false} />
+                </div>
               ) : null}
             </div>
 
@@ -163,7 +144,7 @@ export function UserProfile({ userId }: { userId: string }) {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{profile.bio}</p>
             )}
 
-            <div className="mt-3 flex gap-4">
+            <div className="mt-3 flex flex-wrap gap-4">
               <div className="text-center">
                 <p className="tabular-nums text-lg font-bold">{profile.posts_count}</p>
                 <p className="text-xs text-muted-foreground">Publications</p>

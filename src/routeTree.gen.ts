@@ -10,12 +10,19 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdministrationRouteImport } from './routes/administration'
 import { Route as AssistantRouteImport } from './routes/assistant'
 import { Route as AstrostackRouteImport } from './routes/astrostack'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CarnetRouteImport } from './routes/carnet'
 import { Route as CommunauteRouteImport } from './routes/communaute'
+import { Route as CompteRouteImport } from './routes/compte'
+import { Route as ConditionsRouteImport } from './routes/conditions'
+import { Route as ConfidentialiteRouteImport } from './routes/confidentialite'
 import { Route as CosmosLiveRouteImport } from './routes/cosmos-live'
 import { Route as ExplorerRouteImport } from './routes/explorer'
+import { Route as FormulesRouteImport } from './routes/formules'
+import { Route as MentionsLegalesRouteImport } from './routes/mentions-legales'
 import { Route as MosaicRouteImport } from './routes/mosaic'
 import { Route as RessourcesRouteImport } from './routes/ressources'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
@@ -62,6 +69,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdministrationRoute = AdministrationRouteImport.update({
+  id: '/administration',
+  path: '/administration',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AssistantRoute = AssistantRouteImport.update({
   id: '/assistant',
   path: '/assistant',
@@ -77,9 +89,29 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CarnetRoute = CarnetRouteImport.update({
+  id: '/carnet',
+  path: '/carnet',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CommunauteRoute = CommunauteRouteImport.update({
   id: '/communaute',
   path: '/communaute',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompteRoute = CompteRouteImport.update({
+  id: '/compte',
+  path: '/compte',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConditionsRoute = ConditionsRouteImport.update({
+  id: '/conditions',
+  path: '/conditions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfidentialiteRoute = ConfidentialiteRouteImport.update({
+  id: '/confidentialite',
+  path: '/confidentialite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CosmosLiveRoute = CosmosLiveRouteImport.update({
@@ -90,6 +122,16 @@ const CosmosLiveRoute = CosmosLiveRouteImport.update({
 const ExplorerRoute = ExplorerRouteImport.update({
   id: '/explorer',
   path: '/explorer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FormulesRoute = FormulesRouteImport.update({
+  id: '/formules',
+  path: '/formules',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MentionsLegalesRoute = MentionsLegalesRouteImport.update({
+  id: '/mentions-legales',
+  path: '/mentions-legales',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MosaicRoute = MosaicRouteImport.update({
@@ -297,12 +339,19 @@ const ApiMosaicPhotoNoirlabSplatRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/assistant': typeof AssistantRoute
   '/astrostack': typeof AstrostackRoute
   '/auth': typeof AuthRoute
+  '/carnet': typeof CarnetRoute
   '/communaute': typeof CommunauteRoute
+  '/compte': typeof CompteRoute
+  '/conditions': typeof ConditionsRoute
+  '/confidentialite': typeof ConfidentialiteRoute
   '/cosmos-live': typeof CosmosLiveRoute
   '/explorer': typeof ExplorerRoute
+  '/formules': typeof FormulesRoute
+  '/mentions-legales': typeof MentionsLegalesRoute
   '/mosaic': typeof MosaicRoute
   '/ressources': typeof RessourcesRouteWithChildren
   '/api/chat': typeof ApiChatRoute
@@ -346,12 +395,19 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/assistant': typeof AssistantRoute
   '/astrostack': typeof AstrostackRoute
   '/auth': typeof AuthRoute
+  '/carnet': typeof CarnetRoute
   '/communaute': typeof CommunauteRoute
+  '/compte': typeof CompteRoute
+  '/conditions': typeof ConditionsRoute
+  '/confidentialite': typeof ConfidentialiteRoute
   '/cosmos-live': typeof CosmosLiveRoute
   '/explorer': typeof ExplorerRoute
+  '/formules': typeof FormulesRoute
+  '/mentions-legales': typeof MentionsLegalesRoute
   '/mosaic': typeof MosaicRoute
   '/api/chat': typeof ApiChatRoute
   '/api/moderation': typeof ApiModerationRoute
@@ -395,12 +451,19 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/assistant': typeof AssistantRoute
   '/astrostack': typeof AstrostackRoute
   '/auth': typeof AuthRoute
+  '/carnet': typeof CarnetRoute
   '/communaute': typeof CommunauteRoute
+  '/compte': typeof CompteRoute
+  '/conditions': typeof ConditionsRoute
+  '/confidentialite': typeof ConfidentialiteRoute
   '/cosmos-live': typeof CosmosLiveRoute
   '/explorer': typeof ExplorerRoute
+  '/formules': typeof FormulesRoute
+  '/mentions-legales': typeof MentionsLegalesRoute
   '/mosaic': typeof MosaicRoute
   '/ressources': typeof RessourcesRouteWithChildren
   '/api/chat': typeof ApiChatRoute
@@ -446,12 +509,19 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/administration'
     | '/assistant'
     | '/astrostack'
     | '/auth'
+    | '/carnet'
     | '/communaute'
+    | '/compte'
+    | '/conditions'
+    | '/confidentialite'
     | '/cosmos-live'
     | '/explorer'
+    | '/formules'
+    | '/mentions-legales'
     | '/mosaic'
     | '/ressources'
     | '/api/chat'
@@ -495,12 +565,19 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/administration'
     | '/assistant'
     | '/astrostack'
     | '/auth'
+    | '/carnet'
     | '/communaute'
+    | '/compte'
+    | '/conditions'
+    | '/confidentialite'
     | '/cosmos-live'
     | '/explorer'
+    | '/formules'
+    | '/mentions-legales'
     | '/mosaic'
     | '/api/chat'
     | '/api/moderation'
@@ -543,12 +620,19 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/administration'
     | '/assistant'
     | '/astrostack'
     | '/auth'
+    | '/carnet'
     | '/communaute'
+    | '/compte'
+    | '/conditions'
+    | '/confidentialite'
     | '/cosmos-live'
     | '/explorer'
+    | '/formules'
+    | '/mentions-legales'
     | '/mosaic'
     | '/ressources'
     | '/api/chat'
@@ -593,12 +677,19 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdministrationRoute: typeof AdministrationRoute
   AssistantRoute: typeof AssistantRoute
   AstrostackRoute: typeof AstrostackRoute
   AuthRoute: typeof AuthRoute
+  CarnetRoute: typeof CarnetRoute
   CommunauteRoute: typeof CommunauteRoute
+  CompteRoute: typeof CompteRoute
+  ConditionsRoute: typeof ConditionsRoute
+  ConfidentialiteRoute: typeof ConfidentialiteRoute
   CosmosLiveRoute: typeof CosmosLiveRoute
   ExplorerRoute: typeof ExplorerRoute
+  FormulesRoute: typeof FormulesRoute
+  MentionsLegalesRoute: typeof MentionsLegalesRoute
   MosaicRoute: typeof MosaicRoute
   RessourcesRoute: typeof RessourcesRouteWithChildren
   ApiChatRoute: typeof ApiChatRoute
@@ -642,6 +733,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/administration': {
+      id: '/administration'
+      path: '/administration'
+      fullPath: '/administration'
+      preLoaderRoute: typeof AdministrationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/assistant': {
       id: '/assistant'
       path: '/assistant'
@@ -663,11 +761,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/carnet': {
+      id: '/carnet'
+      path: '/carnet'
+      fullPath: '/carnet'
+      preLoaderRoute: typeof CarnetRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/communaute': {
       id: '/communaute'
       path: '/communaute'
       fullPath: '/communaute'
       preLoaderRoute: typeof CommunauteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compte': {
+      id: '/compte'
+      path: '/compte'
+      fullPath: '/compte'
+      preLoaderRoute: typeof CompteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/conditions': {
+      id: '/conditions'
+      path: '/conditions'
+      fullPath: '/conditions'
+      preLoaderRoute: typeof ConditionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confidentialite': {
+      id: '/confidentialite'
+      path: '/confidentialite'
+      fullPath: '/confidentialite'
+      preLoaderRoute: typeof ConfidentialiteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cosmos-live': {
@@ -682,6 +808,20 @@ declare module '@tanstack/react-router' {
       path: '/explorer'
       fullPath: '/explorer'
       preLoaderRoute: typeof ExplorerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/formules': {
+      id: '/formules'
+      path: '/formules'
+      fullPath: '/formules'
+      preLoaderRoute: typeof FormulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mentions-legales': {
+      id: '/mentions-legales'
+      path: '/mentions-legales'
+      fullPath: '/mentions-legales'
+      preLoaderRoute: typeof MentionsLegalesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mosaic': {
@@ -995,12 +1135,19 @@ const RessourcesRouteWithChildren = RessourcesRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdministrationRoute: AdministrationRoute,
   AssistantRoute: AssistantRoute,
   AstrostackRoute: AstrostackRoute,
   AuthRoute: AuthRoute,
+  CarnetRoute: CarnetRoute,
   CommunauteRoute: CommunauteRoute,
+  CompteRoute: CompteRoute,
+  ConditionsRoute: ConditionsRoute,
+  ConfidentialiteRoute: ConfidentialiteRoute,
   CosmosLiveRoute: CosmosLiveRoute,
   ExplorerRoute: ExplorerRoute,
+  FormulesRoute: FormulesRoute,
+  MentionsLegalesRoute: MentionsLegalesRoute,
   MosaicRoute: MosaicRoute,
   RessourcesRoute: RessourcesRouteWithChildren,
   ApiChatRoute: ApiChatRoute,

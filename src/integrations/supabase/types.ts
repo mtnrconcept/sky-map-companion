@@ -2430,6 +2430,7 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      accept_terms: { Args: { p_version: string }; Returns: undefined };
       cancel_processing_job: { Args: { p_job_id: string; p_user_id: string }; Returns: boolean };
       complete_cosmos_analysis: {
         Args: {

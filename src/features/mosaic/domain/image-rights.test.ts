@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { creditsOf, mayShow, SHOWN_RIGHTS, type RightsStatus } from "./image-rights";
-import { DEEP_SLOTS, type LayerSlot } from "./layer-plan";
+import {
+  creditsOf,
+  mayShow,
+  SHOWN_RIGHTS,
+  shownRights,
+  SHOWN_SLOTS,
+  type RightsStatus,
+} from "./image-rights";
+import { DEEP_SLOTS, OPAQUE_SLOTS, type LayerSlot } from "./layer-plan";
 
-const ORIGINALS: readonly LayerSlot[] = ["dss2", "dss2-sharp", ...DEEP_SLOTS];
+const ORIGINALS: readonly LayerSlot[] = ["gaia", "dss2", "dss2-sharp", ...DEEP_SLOTS];
 
 describe("rights of the images", () => {
   it("names an owner, a licence and an official page for every source", () => {
@@ -42,5 +49,19 @@ describe("rights of the images", () => {
     expect(credits.some((credit) => credit.startsWith("Digitized Sky Survey"))).toBe(true);
     expect(credits.some((credit) => credit.startsWith("ESA Euclid"))).toBe(true);
     expect(credits.filter((credit) => credit.startsWith("PS1"))).toHaveLength(1);
+  });
+
+  it("keeps only the open images, and a background, on a site that sells", () => {
+    const shown = ORIGINALS.filter((slot) => mayShow(slot, shownRights(true)));
+    expect(creditsOf(shown).every(({ status }) => status === "open")).toBe(true);
+    expect(shown.filter((slot) => OPAQUE_SLOTS.has(slot))).toEqual(["gaia"]);
+    expect(shown).not.toContain("dss2-sharp");
+    expect(shown).toContain("space");
+    expect(shown).toContain("panorama");
+  });
+
+  it("lists every layer the visitor can see", () => {
+    expect(SHOWN_SLOTS).toEqual(expect.arrayContaining(["dss2", "gaia", "panorama"]));
+    expect(SHOWN_SLOTS).not.toContain("deep");
   });
 });
