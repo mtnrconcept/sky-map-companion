@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Star } from "lucide-react";
 import { PageHeader } from "@/components/AppNav";
-import { CommonsImage } from "@/components/CommonsImage";
+import { ResourceImage } from "@/components/ResourceImage";
 import { CATEGORIES, PROGRESSION } from "@/data/resources";
 
 export const Route = createFileRoute("/ressources/")({
@@ -37,23 +37,24 @@ function ResourcesMenu() {
       <div className="mx-auto max-w-6xl space-y-12 px-4 pt-8">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {CATEGORIES.map((c) => (
-            <Link
+            <div
               key={c.slug}
-              to={c.to}
-              className="group overflow-hidden rounded-2xl border border-border/60 bg-card/40 transition-colors hover:border-primary/50 hover:bg-accent/30"
+              className="group relative overflow-hidden rounded-2xl border border-border/60 bg-card/40 transition-colors hover:border-primary/50 hover:bg-accent/30"
             >
-              <CommonsImage query={c.image} alt={c.title} className="h-44 w-full" />
+              <ResourceImage name={c.picture} className="h-44 w-full" />
               <div className="p-5">
                 <p className="font-mono text-[11px] uppercase tracking-wide text-primary">
                   {c.count}
                 </p>
                 <h2 className="mt-1 flex items-center gap-1.5 text-base font-semibold">
-                  {c.title}
+                  <Link to={c.to} className="after:absolute after:inset-0">
+                    {c.title}
+                  </Link>
                   <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                 </h2>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{c.blurb}</p>
               </div>
-            </Link>
+            </div>
           ))}
         </div>
 

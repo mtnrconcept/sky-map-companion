@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/select";
 
 export const Route = createFileRoute("/explorer")({
+  // Tout dépend de l'heure et du lieu de la personne, que le serveur ignore.
+  ssr: false,
   head: () => ({
     meta: [
       { title: "Explorer le ciel — recherche et événements astronomiques" },
@@ -100,10 +102,10 @@ function ExplorerPage() {
       <div className="mx-auto max-w-6xl px-4 pt-6">
         <Tabs defaultValue="recherche">
           <TabsList>
-            <TabsTrigger value="recherche">
+            <TabsTrigger value="recherche" className="gap-1.5">
               <Search className="size-3.5" /> Recherche
             </TabsTrigger>
-            <TabsTrigger value="evenements">
+            <TabsTrigger value="evenements" className="gap-1.5">
               <CalendarClock className="size-3.5" /> Événements
             </TabsTrigger>
           </TabsList>

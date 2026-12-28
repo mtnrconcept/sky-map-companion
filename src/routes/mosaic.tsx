@@ -19,7 +19,7 @@ export const Route = createFileRoute("/mosaic")({
       {
         name: "description",
         content:
-          "Explorez toute la sphère céleste, puis zoomez : les images ultra-détaillées de Webb, Hubble et Euclid apparaissent là où elles existent.",
+          "Explorez toute la sphère céleste, puis zoomez : les images ultra-détaillées de Webb et de Hubble apparaissent là où elles existent.",
       },
     ],
   }),
@@ -35,7 +35,7 @@ function MosaicPage() {
     <main className="min-h-[100dvh] bg-background pb-24">
       <PageHeader
         title="Mosaïque de l’univers"
-        subtitle="Tout le ciel, et les images de Webb, Hubble et Euclid au zoom le plus fort"
+        subtitle="Tout le ciel, et les images de Webb et de Hubble au zoom le plus fort"
       />
       <div className="mx-auto max-w-7xl space-y-5 px-4 pt-6">
         <div className="grid gap-3 md:grid-cols-4">
@@ -68,9 +68,9 @@ function MosaicPage() {
           </summary>
           <div className="border-t border-border p-4">
             <p className="mb-4 text-xs text-muted-foreground">
-              Ce panneau charge directement des surveys HiPS publics comme Pan-STARRS, Euclid,
-              2MASS, AllWISE ou GALEX. Il sert de référence de comparaison et ne remplace pas la
-              carte affichée au-dessus.
+              Ce panneau charge directement des surveys HiPS publics comme Pan-STARRS, 2MASS,
+              AllWISE ou GALEX. Il sert de référence de comparaison et ne remplace pas la carte
+              affichée au-dessus.
             </p>
             {comparisonInitialized && <MosaicObservatory />}
           </div>

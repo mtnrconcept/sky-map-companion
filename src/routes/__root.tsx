@@ -6,6 +6,7 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
@@ -13,7 +14,11 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SkyProvider } from "@/lib/sky-store";
 import { Toaster } from "@/components/ui/sonner";
+import { SiteFooter } from "@/components/SiteFooter";
+import { TermsGate } from "@/features/account/components/TermsGate";
+import { SITE_AUTHOR } from "@/config/site";
 import { supabase } from "@/integrations/supabase/client";
+import { DATABASE_CONFIGURED } from "@/lib/database";
 
 function NotFoundComponent() {
   return (
@@ -82,23 +87,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { name: "author", content: "Carte du Ciel" },
+      { name: "author", content: SITE_AUTHOR },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:card", content: "summary" },
       { name: "theme-color", content: "#080d1a" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      {
-        rel: "preconnect",
-        href: "https://fonts.gstatic.com",
-        crossOrigin: "anonymous",
-      },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap",
-      },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
   }),
@@ -126,7 +121,11 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 
+  // La carte occupe tout l'écran : ses liens sont dans son propre panneau.
+  const fullScreen = useRouterState({ select: (state) => state.location.pathname === "/" });
+
   useEffect(() => {
+    if (!DATABASE_CONFIGURED) return;
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       router.invalidate();
@@ -140,6 +139,8 @@ function RootComponent() {
       <SkyProvider>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <Outlet />
+        {!fullScreen && <SiteFooter />}
+        <TermsGate />
         <Toaster position="top-center" />
       </SkyProvider>
     </QueryClientProvider>

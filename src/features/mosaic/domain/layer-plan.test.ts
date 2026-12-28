@@ -183,6 +183,15 @@ describe("layers on screen", () => {
     expect(plan(viewAt(95, 10, 0.05), { coverage, unavailable })).toEqual(["dss2", "cosmos-web"]);
   });
 
+  it("puts the Gaia map in the background only where DSS2 cannot be shown", () => {
+    const unavailable = new Set<LayerSlot>(["dss2"]);
+    for (const fov of [180, 5, 0.05])
+      expect(plan(viewAt(95, 10, fov), { unavailable })).toEqual(["gaia"]);
+    expect(plan(viewAt(95, 10, 5), { unavailable: new Set<LayerSlot>(["gaia"]) })).toEqual([
+      "dss2",
+    ]);
+  });
+
   it("shows Sky Map publications only on request", () => {
     const refinements = new Set<LayerSlot>(["sky-map-standard", "sky-map-deep"]);
     const coverage = new Map<LayerSlot, SkyMoc>([

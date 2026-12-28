@@ -86,36 +86,31 @@ async function searchCommons(query: string, limit: number): Promise<CommonsPhoto
 }
 
 const MAX_PHOTOS = 12;
+const ENOUGH_PHOTOS = 6;
 
+/**
+ * Une recherche après l'autre, en s'arrêtant dès qu'il y a assez de photos :
+ * Wikimedia bloque les visiteurs qui envoient trop de demandes à la fois.
+ */
 async function fetchPhotos(queries: string[], matchTerms: string[]): Promise<CommonsPhoto[]> {
   if (matchTerms.length === 0) return [];
-
-  const results = await Promise.allSettled(
-    queries.filter(Boolean).map((q) => searchCommons(q, 16)),
-  );
-  const seen = new Set<string>();
-  const out: CommonsPhoto[] = [];
-  const lists = results
-    .filter((r): r is PromiseFulfilledResult<CommonsPhoto[]> => r.status === "fulfilled")
-    .map((r) =>
-      r.value.filter((photo) =>
-        commonsPhotoMatchesObject(photo.title, photo.description, matchTerms),
-      ),
-    );
-  const depth = Math.max(0, ...lists.map((l) => l.length));
-  for (let i = 0; i < depth && out.length < MAX_PHOTOS; i++) {
-    for (const list of lists) {
-      const photo = list[i];
-      if (!photo || seen.has(photo.full)) continue;
-      seen.add(photo.full);
-      out.push(photo);
-      if (out.length >= MAX_PHOTOS) break;
+  const photos = new Map<string, CommonsPhoto>();
+  for (const query of queries) {
+    let found: CommonsPhoto[];
+    try {
+      found = await searchCommons(query, 16);
+    } catch (reason) {
+      if (photos.size === 0) throw reason;
+      break;
     }
+    for (const photo of found) {
+      if (commonsPhotoMatchesObject(photo.title, photo.description, matchTerms)) {
+        photos.set(photo.full, photo);
+      }
+    }
+    if (photos.size >= ENOUGH_PHOTOS) break;
   }
-  if (out.length === 0 && results.every((r) => r.status === "rejected")) {
-    throw new Error("Images indisponibles");
-  }
-  return out;
+  return [...photos.values()].slice(0, MAX_PHOTOS);
 }
 
 export function ObjectGallery({
@@ -143,11 +138,11 @@ export function ObjectGallery({
     [matchTerms],
   );
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["commons-photos-v2", allQueries, canonicalTerms],
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["commons-photos", allQueries, canonicalTerms],
     queryFn: () => fetchPhotos(allQueries, canonicalTerms),
-    staleTime: 1000 * 60 * 60,
-    retry: 1,
+    staleTime: Infinity,
+    retry: false,
   });
 
   useEffect(() => setLightbox(null), [query]);
@@ -301,7 +296,18 @@ export function ObjectGallery({
     );
   }
 
-  if (isError || !data || data.length === 0) {
+  if (isError) {
+    return (
+      <div className="mt-4 flex min-h-16 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg bg-secondary/50 p-3 text-xs text-muted-foreground">
+        Wikimedia Commons ne répond pas.
+        <button type="button" onClick={() => void refetch()} className="text-primary underline">
+          Réessayer
+        </button>
+      </div>
+    );
+  }
+
+  if (!data || data.length === 0) {
     return (
       <div className="mt-4 flex h-16 items-center justify-center gap-2 rounded-lg bg-secondary/50 text-xs text-muted-foreground">
         <ImageOff className="size-3.5" />

@@ -2,9 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, Clock } from "lucide-react";
 import { PageHeader } from "@/components/AppNav";
 import { Badge } from "@/components/ui/badge";
-import { CommonsImage } from "@/components/CommonsImage";
+import { ResourceImage } from "@/components/ResourceImage";
 import { ResourceBreadcrumb } from "@/components/ResourceSections";
-import { TUTORIALS, imageQuery } from "@/data/resources";
+import { TUTORIALS, pictureFor } from "@/data/resources";
 
 export const Route = createFileRoute("/ressources/tutoriels")({
   head: () => ({
@@ -43,9 +43,8 @@ function TutorialsPage() {
               key={t.title}
               className="group overflow-hidden rounded-xl border border-border/60 bg-card/40 md:flex"
             >
-              <CommonsImage
-                query={imageQuery(t.title, t.gear)}
-                alt={t.title}
+              <ResourceImage
+                name={pictureFor(t.title, t.gear)}
                 className="h-44 w-full md:h-auto md:w-64 md:shrink-0"
               />
               <div className="p-5">

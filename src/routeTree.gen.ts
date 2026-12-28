@@ -10,15 +10,23 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdministrationRouteImport } from './routes/administration'
 import { Route as AssistantRouteImport } from './routes/assistant'
 import { Route as AstrostackRouteImport } from './routes/astrostack'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CarnetRouteImport } from './routes/carnet'
 import { Route as CommunauteRouteImport } from './routes/communaute'
+import { Route as CompteRouteImport } from './routes/compte'
+import { Route as ConditionsRouteImport } from './routes/conditions'
+import { Route as ConfidentialiteRouteImport } from './routes/confidentialite'
 import { Route as CosmosLiveRouteImport } from './routes/cosmos-live'
 import { Route as ExplorerRouteImport } from './routes/explorer'
+import { Route as FormulesRouteImport } from './routes/formules'
+import { Route as MentionsLegalesRouteImport } from './routes/mentions-legales'
 import { Route as MosaicRouteImport } from './routes/mosaic'
 import { Route as RessourcesRouteImport } from './routes/ressources'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiModerationRouteImport } from './routes/api/moderation'
 import { Route as ProfilUserIdRouteImport } from './routes/profil.$userId'
 import { Route as RessourcesIndexRouteImport } from './routes/ressources.index'
 import { Route as RessourcesCommunauteRouteImport } from './routes/ressources.communaute'
@@ -26,10 +34,19 @@ import { Route as RessourcesLogicielsRouteImport } from './routes/ressources.log
 import { Route as RessourcesPlanificationRouteImport } from './routes/ressources.planification'
 import { Route as RessourcesTutorielsRouteImport } from './routes/ressources.tutoriels'
 import { Route as RessourcesVideosRouteImport } from './routes/ressources.videos'
+import { Route as ApiAccountDeleteRouteImport } from './routes/api/account/delete'
+import { Route as ApiAccountExportRouteImport } from './routes/api/account/export'
+import { Route as ApiAiCreditsRouteImport } from './routes/api/ai/credits'
 import { Route as ApiAstrostackQualifyRouteImport } from './routes/api/astrostack/qualify'
 import { Route as ApiAstrostackStackTriggerRouteImport } from './routes/api/astrostack/stack-trigger'
 import { Route as ApiAstrostackStatusRouteImport } from './routes/api/astrostack/status'
 import { Route as ApiAstrostackUploadRouteImport } from './routes/api/astrostack/upload'
+import { Route as ApiBillingCheckoutRouteImport } from './routes/api/billing/checkout'
+import { Route as ApiBillingPortalRouteImport } from './routes/api/billing/portal'
+import { Route as ApiBillingRefreshRouteImport } from './routes/api/billing/refresh'
+import { Route as ApiBillingStatusRouteImport } from './routes/api/billing/status'
+import { Route as ApiBillingWebhookRouteImport } from './routes/api/billing/webhook'
+import { Route as ApiBillingWithdrawRouteImport } from './routes/api/billing/withdraw'
 import { Route as ApiCosmosAnalyzeClusterRouteImport } from './routes/api/cosmos/analyze-cluster'
 import { Route as ApiCosmosFeedRouteImport } from './routes/api/cosmos/feed'
 import { Route as ApiCosmosReportRouteImport } from './routes/api/cosmos/report'
@@ -52,6 +69,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdministrationRoute = AdministrationRouteImport.update({
+  id: '/administration',
+  path: '/administration',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AssistantRoute = AssistantRouteImport.update({
   id: '/assistant',
   path: '/assistant',
@@ -67,9 +89,29 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CarnetRoute = CarnetRouteImport.update({
+  id: '/carnet',
+  path: '/carnet',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CommunauteRoute = CommunauteRouteImport.update({
   id: '/communaute',
   path: '/communaute',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompteRoute = CompteRouteImport.update({
+  id: '/compte',
+  path: '/compte',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConditionsRoute = ConditionsRouteImport.update({
+  id: '/conditions',
+  path: '/conditions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfidentialiteRoute = ConfidentialiteRouteImport.update({
+  id: '/confidentialite',
+  path: '/confidentialite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CosmosLiveRoute = CosmosLiveRouteImport.update({
@@ -80,6 +122,16 @@ const CosmosLiveRoute = CosmosLiveRouteImport.update({
 const ExplorerRoute = ExplorerRouteImport.update({
   id: '/explorer',
   path: '/explorer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FormulesRoute = FormulesRouteImport.update({
+  id: '/formules',
+  path: '/formules',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MentionsLegalesRoute = MentionsLegalesRouteImport.update({
+  id: '/mentions-legales',
+  path: '/mentions-legales',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MosaicRoute = MosaicRouteImport.update({
@@ -95,6 +147,11 @@ const RessourcesRoute = RessourcesRouteImport.update({
 const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiModerationRoute = ApiModerationRouteImport.update({
+  id: '/api/moderation',
+  path: '/api/moderation',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfilUserIdRoute = ProfilUserIdRouteImport.update({
@@ -132,6 +189,21 @@ const RessourcesVideosRoute = RessourcesVideosRouteImport.update({
   path: '/videos',
   getParentRoute: () => RessourcesRoute,
 } as any)
+const ApiAccountDeleteRoute = ApiAccountDeleteRouteImport.update({
+  id: '/api/account/delete',
+  path: '/api/account/delete',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAccountExportRoute = ApiAccountExportRouteImport.update({
+  id: '/api/account/export',
+  path: '/api/account/export',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAiCreditsRoute = ApiAiCreditsRouteImport.update({
+  id: '/api/ai/credits',
+  path: '/api/ai/credits',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAstrostackQualifyRoute = ApiAstrostackQualifyRouteImport.update({
   id: '/api/astrostack/qualify',
   path: '/api/astrostack/qualify',
@@ -151,6 +223,36 @@ const ApiAstrostackStatusRoute = ApiAstrostackStatusRouteImport.update({
 const ApiAstrostackUploadRoute = ApiAstrostackUploadRouteImport.update({
   id: '/api/astrostack/upload',
   path: '/api/astrostack/upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingCheckoutRoute = ApiBillingCheckoutRouteImport.update({
+  id: '/api/billing/checkout',
+  path: '/api/billing/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingPortalRoute = ApiBillingPortalRouteImport.update({
+  id: '/api/billing/portal',
+  path: '/api/billing/portal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingRefreshRoute = ApiBillingRefreshRouteImport.update({
+  id: '/api/billing/refresh',
+  path: '/api/billing/refresh',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingStatusRoute = ApiBillingStatusRouteImport.update({
+  id: '/api/billing/status',
+  path: '/api/billing/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingWebhookRoute = ApiBillingWebhookRouteImport.update({
+  id: '/api/billing/webhook',
+  path: '/api/billing/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingWithdrawRoute = ApiBillingWithdrawRouteImport.update({
+  id: '/api/billing/withdraw',
+  path: '/api/billing/withdraw',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCosmosAnalyzeClusterRoute = ApiCosmosAnalyzeClusterRouteImport.update({
@@ -237,15 +339,23 @@ const ApiMosaicPhotoNoirlabSplatRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/assistant': typeof AssistantRoute
   '/astrostack': typeof AstrostackRoute
   '/auth': typeof AuthRoute
+  '/carnet': typeof CarnetRoute
   '/communaute': typeof CommunauteRoute
+  '/compte': typeof CompteRoute
+  '/conditions': typeof ConditionsRoute
+  '/confidentialite': typeof ConfidentialiteRoute
   '/cosmos-live': typeof CosmosLiveRoute
   '/explorer': typeof ExplorerRoute
+  '/formules': typeof FormulesRoute
+  '/mentions-legales': typeof MentionsLegalesRoute
   '/mosaic': typeof MosaicRoute
   '/ressources': typeof RessourcesRouteWithChildren
   '/api/chat': typeof ApiChatRoute
+  '/api/moderation': typeof ApiModerationRoute
   '/profil/$userId': typeof ProfilUserIdRoute
   '/ressources/communaute': typeof RessourcesCommunauteRoute
   '/ressources/logiciels': typeof RessourcesLogicielsRoute
@@ -253,10 +363,19 @@ export interface FileRoutesByFullPath {
   '/ressources/tutoriels': typeof RessourcesTutorielsRoute
   '/ressources/videos': typeof RessourcesVideosRoute
   '/ressources/': typeof RessourcesIndexRoute
+  '/api/account/delete': typeof ApiAccountDeleteRoute
+  '/api/account/export': typeof ApiAccountExportRoute
+  '/api/ai/credits': typeof ApiAiCreditsRoute
   '/api/astrostack/qualify': typeof ApiAstrostackQualifyRoute
   '/api/astrostack/stack-trigger': typeof ApiAstrostackStackTriggerRoute
   '/api/astrostack/status': typeof ApiAstrostackStatusRoute
   '/api/astrostack/upload': typeof ApiAstrostackUploadRoute
+  '/api/billing/checkout': typeof ApiBillingCheckoutRoute
+  '/api/billing/portal': typeof ApiBillingPortalRoute
+  '/api/billing/refresh': typeof ApiBillingRefreshRoute
+  '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/billing/webhook': typeof ApiBillingWebhookRoute
+  '/api/billing/withdraw': typeof ApiBillingWithdrawRoute
   '/api/cosmos/analyze-cluster': typeof ApiCosmosAnalyzeClusterRoute
   '/api/cosmos/feed': typeof ApiCosmosFeedRoute
   '/api/cosmos/report': typeof ApiCosmosReportRoute
@@ -276,14 +395,22 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/assistant': typeof AssistantRoute
   '/astrostack': typeof AstrostackRoute
   '/auth': typeof AuthRoute
+  '/carnet': typeof CarnetRoute
   '/communaute': typeof CommunauteRoute
+  '/compte': typeof CompteRoute
+  '/conditions': typeof ConditionsRoute
+  '/confidentialite': typeof ConfidentialiteRoute
   '/cosmos-live': typeof CosmosLiveRoute
   '/explorer': typeof ExplorerRoute
+  '/formules': typeof FormulesRoute
+  '/mentions-legales': typeof MentionsLegalesRoute
   '/mosaic': typeof MosaicRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/moderation': typeof ApiModerationRoute
   '/profil/$userId': typeof ProfilUserIdRoute
   '/ressources/communaute': typeof RessourcesCommunauteRoute
   '/ressources/logiciels': typeof RessourcesLogicielsRoute
@@ -291,10 +418,19 @@ export interface FileRoutesByTo {
   '/ressources/tutoriels': typeof RessourcesTutorielsRoute
   '/ressources/videos': typeof RessourcesVideosRoute
   '/ressources': typeof RessourcesIndexRoute
+  '/api/account/delete': typeof ApiAccountDeleteRoute
+  '/api/account/export': typeof ApiAccountExportRoute
+  '/api/ai/credits': typeof ApiAiCreditsRoute
   '/api/astrostack/qualify': typeof ApiAstrostackQualifyRoute
   '/api/astrostack/stack-trigger': typeof ApiAstrostackStackTriggerRoute
   '/api/astrostack/status': typeof ApiAstrostackStatusRoute
   '/api/astrostack/upload': typeof ApiAstrostackUploadRoute
+  '/api/billing/checkout': typeof ApiBillingCheckoutRoute
+  '/api/billing/portal': typeof ApiBillingPortalRoute
+  '/api/billing/refresh': typeof ApiBillingRefreshRoute
+  '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/billing/webhook': typeof ApiBillingWebhookRoute
+  '/api/billing/withdraw': typeof ApiBillingWithdrawRoute
   '/api/cosmos/analyze-cluster': typeof ApiCosmosAnalyzeClusterRoute
   '/api/cosmos/feed': typeof ApiCosmosFeedRoute
   '/api/cosmos/report': typeof ApiCosmosReportRoute
@@ -315,15 +451,23 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/assistant': typeof AssistantRoute
   '/astrostack': typeof AstrostackRoute
   '/auth': typeof AuthRoute
+  '/carnet': typeof CarnetRoute
   '/communaute': typeof CommunauteRoute
+  '/compte': typeof CompteRoute
+  '/conditions': typeof ConditionsRoute
+  '/confidentialite': typeof ConfidentialiteRoute
   '/cosmos-live': typeof CosmosLiveRoute
   '/explorer': typeof ExplorerRoute
+  '/formules': typeof FormulesRoute
+  '/mentions-legales': typeof MentionsLegalesRoute
   '/mosaic': typeof MosaicRoute
   '/ressources': typeof RessourcesRouteWithChildren
   '/api/chat': typeof ApiChatRoute
+  '/api/moderation': typeof ApiModerationRoute
   '/profil/$userId': typeof ProfilUserIdRoute
   '/ressources/communaute': typeof RessourcesCommunauteRoute
   '/ressources/logiciels': typeof RessourcesLogicielsRoute
@@ -331,10 +475,19 @@ export interface FileRoutesById {
   '/ressources/tutoriels': typeof RessourcesTutorielsRoute
   '/ressources/videos': typeof RessourcesVideosRoute
   '/ressources/': typeof RessourcesIndexRoute
+  '/api/account/delete': typeof ApiAccountDeleteRoute
+  '/api/account/export': typeof ApiAccountExportRoute
+  '/api/ai/credits': typeof ApiAiCreditsRoute
   '/api/astrostack/qualify': typeof ApiAstrostackQualifyRoute
   '/api/astrostack/stack-trigger': typeof ApiAstrostackStackTriggerRoute
   '/api/astrostack/status': typeof ApiAstrostackStatusRoute
   '/api/astrostack/upload': typeof ApiAstrostackUploadRoute
+  '/api/billing/checkout': typeof ApiBillingCheckoutRoute
+  '/api/billing/portal': typeof ApiBillingPortalRoute
+  '/api/billing/refresh': typeof ApiBillingRefreshRoute
+  '/api/billing/status': typeof ApiBillingStatusRoute
+  '/api/billing/webhook': typeof ApiBillingWebhookRoute
+  '/api/billing/withdraw': typeof ApiBillingWithdrawRoute
   '/api/cosmos/analyze-cluster': typeof ApiCosmosAnalyzeClusterRoute
   '/api/cosmos/feed': typeof ApiCosmosFeedRoute
   '/api/cosmos/report': typeof ApiCosmosReportRoute
@@ -356,15 +509,23 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/administration'
     | '/assistant'
     | '/astrostack'
     | '/auth'
+    | '/carnet'
     | '/communaute'
+    | '/compte'
+    | '/conditions'
+    | '/confidentialite'
     | '/cosmos-live'
     | '/explorer'
+    | '/formules'
+    | '/mentions-legales'
     | '/mosaic'
     | '/ressources'
     | '/api/chat'
+    | '/api/moderation'
     | '/profil/$userId'
     | '/ressources/communaute'
     | '/ressources/logiciels'
@@ -372,10 +533,19 @@ export interface FileRouteTypes {
     | '/ressources/tutoriels'
     | '/ressources/videos'
     | '/ressources/'
+    | '/api/account/delete'
+    | '/api/account/export'
+    | '/api/ai/credits'
     | '/api/astrostack/qualify'
     | '/api/astrostack/stack-trigger'
     | '/api/astrostack/status'
     | '/api/astrostack/upload'
+    | '/api/billing/checkout'
+    | '/api/billing/portal'
+    | '/api/billing/refresh'
+    | '/api/billing/status'
+    | '/api/billing/webhook'
+    | '/api/billing/withdraw'
     | '/api/cosmos/analyze-cluster'
     | '/api/cosmos/feed'
     | '/api/cosmos/report'
@@ -395,14 +565,22 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/administration'
     | '/assistant'
     | '/astrostack'
     | '/auth'
+    | '/carnet'
     | '/communaute'
+    | '/compte'
+    | '/conditions'
+    | '/confidentialite'
     | '/cosmos-live'
     | '/explorer'
+    | '/formules'
+    | '/mentions-legales'
     | '/mosaic'
     | '/api/chat'
+    | '/api/moderation'
     | '/profil/$userId'
     | '/ressources/communaute'
     | '/ressources/logiciels'
@@ -410,10 +588,19 @@ export interface FileRouteTypes {
     | '/ressources/tutoriels'
     | '/ressources/videos'
     | '/ressources'
+    | '/api/account/delete'
+    | '/api/account/export'
+    | '/api/ai/credits'
     | '/api/astrostack/qualify'
     | '/api/astrostack/stack-trigger'
     | '/api/astrostack/status'
     | '/api/astrostack/upload'
+    | '/api/billing/checkout'
+    | '/api/billing/portal'
+    | '/api/billing/refresh'
+    | '/api/billing/status'
+    | '/api/billing/webhook'
+    | '/api/billing/withdraw'
     | '/api/cosmos/analyze-cluster'
     | '/api/cosmos/feed'
     | '/api/cosmos/report'
@@ -433,15 +620,23 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/administration'
     | '/assistant'
     | '/astrostack'
     | '/auth'
+    | '/carnet'
     | '/communaute'
+    | '/compte'
+    | '/conditions'
+    | '/confidentialite'
     | '/cosmos-live'
     | '/explorer'
+    | '/formules'
+    | '/mentions-legales'
     | '/mosaic'
     | '/ressources'
     | '/api/chat'
+    | '/api/moderation'
     | '/profil/$userId'
     | '/ressources/communaute'
     | '/ressources/logiciels'
@@ -449,10 +644,19 @@ export interface FileRouteTypes {
     | '/ressources/tutoriels'
     | '/ressources/videos'
     | '/ressources/'
+    | '/api/account/delete'
+    | '/api/account/export'
+    | '/api/ai/credits'
     | '/api/astrostack/qualify'
     | '/api/astrostack/stack-trigger'
     | '/api/astrostack/status'
     | '/api/astrostack/upload'
+    | '/api/billing/checkout'
+    | '/api/billing/portal'
+    | '/api/billing/refresh'
+    | '/api/billing/status'
+    | '/api/billing/webhook'
+    | '/api/billing/withdraw'
     | '/api/cosmos/analyze-cluster'
     | '/api/cosmos/feed'
     | '/api/cosmos/report'
@@ -473,20 +677,37 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdministrationRoute: typeof AdministrationRoute
   AssistantRoute: typeof AssistantRoute
   AstrostackRoute: typeof AstrostackRoute
   AuthRoute: typeof AuthRoute
+  CarnetRoute: typeof CarnetRoute
   CommunauteRoute: typeof CommunauteRoute
+  CompteRoute: typeof CompteRoute
+  ConditionsRoute: typeof ConditionsRoute
+  ConfidentialiteRoute: typeof ConfidentialiteRoute
   CosmosLiveRoute: typeof CosmosLiveRoute
   ExplorerRoute: typeof ExplorerRoute
+  FormulesRoute: typeof FormulesRoute
+  MentionsLegalesRoute: typeof MentionsLegalesRoute
   MosaicRoute: typeof MosaicRoute
   RessourcesRoute: typeof RessourcesRouteWithChildren
   ApiChatRoute: typeof ApiChatRoute
+  ApiModerationRoute: typeof ApiModerationRoute
   ProfilUserIdRoute: typeof ProfilUserIdRoute
+  ApiAccountDeleteRoute: typeof ApiAccountDeleteRoute
+  ApiAccountExportRoute: typeof ApiAccountExportRoute
+  ApiAiCreditsRoute: typeof ApiAiCreditsRoute
   ApiAstrostackQualifyRoute: typeof ApiAstrostackQualifyRoute
   ApiAstrostackStackTriggerRoute: typeof ApiAstrostackStackTriggerRoute
   ApiAstrostackStatusRoute: typeof ApiAstrostackStatusRoute
   ApiAstrostackUploadRoute: typeof ApiAstrostackUploadRoute
+  ApiBillingCheckoutRoute: typeof ApiBillingCheckoutRoute
+  ApiBillingPortalRoute: typeof ApiBillingPortalRoute
+  ApiBillingRefreshRoute: typeof ApiBillingRefreshRoute
+  ApiBillingStatusRoute: typeof ApiBillingStatusRoute
+  ApiBillingWebhookRoute: typeof ApiBillingWebhookRoute
+  ApiBillingWithdrawRoute: typeof ApiBillingWithdrawRoute
   ApiCosmosAnalyzeClusterRoute: typeof ApiCosmosAnalyzeClusterRoute
   ApiCosmosFeedRoute: typeof ApiCosmosFeedRoute
   ApiCosmosReportRoute: typeof ApiCosmosReportRoute
@@ -512,6 +733,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/administration': {
+      id: '/administration'
+      path: '/administration'
+      fullPath: '/administration'
+      preLoaderRoute: typeof AdministrationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/assistant': {
       id: '/assistant'
       path: '/assistant'
@@ -533,11 +761,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/carnet': {
+      id: '/carnet'
+      path: '/carnet'
+      fullPath: '/carnet'
+      preLoaderRoute: typeof CarnetRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/communaute': {
       id: '/communaute'
       path: '/communaute'
       fullPath: '/communaute'
       preLoaderRoute: typeof CommunauteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compte': {
+      id: '/compte'
+      path: '/compte'
+      fullPath: '/compte'
+      preLoaderRoute: typeof CompteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/conditions': {
+      id: '/conditions'
+      path: '/conditions'
+      fullPath: '/conditions'
+      preLoaderRoute: typeof ConditionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confidentialite': {
+      id: '/confidentialite'
+      path: '/confidentialite'
+      fullPath: '/confidentialite'
+      preLoaderRoute: typeof ConfidentialiteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cosmos-live': {
@@ -552,6 +808,20 @@ declare module '@tanstack/react-router' {
       path: '/explorer'
       fullPath: '/explorer'
       preLoaderRoute: typeof ExplorerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/formules': {
+      id: '/formules'
+      path: '/formules'
+      fullPath: '/formules'
+      preLoaderRoute: typeof FormulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mentions-legales': {
+      id: '/mentions-legales'
+      path: '/mentions-legales'
+      fullPath: '/mentions-legales'
+      preLoaderRoute: typeof MentionsLegalesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mosaic': {
@@ -573,6 +843,13 @@ declare module '@tanstack/react-router' {
       path: '/api/chat'
       fullPath: '/api/chat'
       preLoaderRoute: typeof ApiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/moderation': {
+      id: '/api/moderation'
+      path: '/api/moderation'
+      fullPath: '/api/moderation'
+      preLoaderRoute: typeof ApiModerationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profil/$userId': {
@@ -624,6 +901,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RessourcesVideosRouteImport
       parentRoute: typeof RessourcesRoute
     }
+    '/api/account/delete': {
+      id: '/api/account/delete'
+      path: '/api/account/delete'
+      fullPath: '/api/account/delete'
+      preLoaderRoute: typeof ApiAccountDeleteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/account/export': {
+      id: '/api/account/export'
+      path: '/api/account/export'
+      fullPath: '/api/account/export'
+      preLoaderRoute: typeof ApiAccountExportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ai/credits': {
+      id: '/api/ai/credits'
+      path: '/api/ai/credits'
+      fullPath: '/api/ai/credits'
+      preLoaderRoute: typeof ApiAiCreditsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/astrostack/qualify': {
       id: '/api/astrostack/qualify'
       path: '/api/astrostack/qualify'
@@ -650,6 +948,48 @@ declare module '@tanstack/react-router' {
       path: '/api/astrostack/upload'
       fullPath: '/api/astrostack/upload'
       preLoaderRoute: typeof ApiAstrostackUploadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/checkout': {
+      id: '/api/billing/checkout'
+      path: '/api/billing/checkout'
+      fullPath: '/api/billing/checkout'
+      preLoaderRoute: typeof ApiBillingCheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/portal': {
+      id: '/api/billing/portal'
+      path: '/api/billing/portal'
+      fullPath: '/api/billing/portal'
+      preLoaderRoute: typeof ApiBillingPortalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/refresh': {
+      id: '/api/billing/refresh'
+      path: '/api/billing/refresh'
+      fullPath: '/api/billing/refresh'
+      preLoaderRoute: typeof ApiBillingRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/status': {
+      id: '/api/billing/status'
+      path: '/api/billing/status'
+      fullPath: '/api/billing/status'
+      preLoaderRoute: typeof ApiBillingStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/webhook': {
+      id: '/api/billing/webhook'
+      path: '/api/billing/webhook'
+      fullPath: '/api/billing/webhook'
+      preLoaderRoute: typeof ApiBillingWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/withdraw': {
+      id: '/api/billing/withdraw'
+      path: '/api/billing/withdraw'
+      fullPath: '/api/billing/withdraw'
+      preLoaderRoute: typeof ApiBillingWithdrawRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/cosmos/analyze-cluster': {
@@ -795,20 +1135,37 @@ const RessourcesRouteWithChildren = RessourcesRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdministrationRoute: AdministrationRoute,
   AssistantRoute: AssistantRoute,
   AstrostackRoute: AstrostackRoute,
   AuthRoute: AuthRoute,
+  CarnetRoute: CarnetRoute,
   CommunauteRoute: CommunauteRoute,
+  CompteRoute: CompteRoute,
+  ConditionsRoute: ConditionsRoute,
+  ConfidentialiteRoute: ConfidentialiteRoute,
   CosmosLiveRoute: CosmosLiveRoute,
   ExplorerRoute: ExplorerRoute,
+  FormulesRoute: FormulesRoute,
+  MentionsLegalesRoute: MentionsLegalesRoute,
   MosaicRoute: MosaicRoute,
   RessourcesRoute: RessourcesRouteWithChildren,
   ApiChatRoute: ApiChatRoute,
+  ApiModerationRoute: ApiModerationRoute,
   ProfilUserIdRoute: ProfilUserIdRoute,
+  ApiAccountDeleteRoute: ApiAccountDeleteRoute,
+  ApiAccountExportRoute: ApiAccountExportRoute,
+  ApiAiCreditsRoute: ApiAiCreditsRoute,
   ApiAstrostackQualifyRoute: ApiAstrostackQualifyRoute,
   ApiAstrostackStackTriggerRoute: ApiAstrostackStackTriggerRoute,
   ApiAstrostackStatusRoute: ApiAstrostackStatusRoute,
   ApiAstrostackUploadRoute: ApiAstrostackUploadRoute,
+  ApiBillingCheckoutRoute: ApiBillingCheckoutRoute,
+  ApiBillingPortalRoute: ApiBillingPortalRoute,
+  ApiBillingRefreshRoute: ApiBillingRefreshRoute,
+  ApiBillingStatusRoute: ApiBillingStatusRoute,
+  ApiBillingWebhookRoute: ApiBillingWebhookRoute,
+  ApiBillingWithdrawRoute: ApiBillingWithdrawRoute,
   ApiCosmosAnalyzeClusterRoute: ApiCosmosAnalyzeClusterRoute,
   ApiCosmosFeedRoute: ApiCosmosFeedRoute,
   ApiCosmosReportRoute: ApiCosmosReportRoute,

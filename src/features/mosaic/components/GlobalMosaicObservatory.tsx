@@ -4,13 +4,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
+import { DATABASE_CONFIGURED } from "@/lib/database";
 import { selectionFromClick, type MapSelection } from "../domain/cell-selection";
 import {
   GLOBAL_MOSAIC_HIPS_URL,
   GLOBAL_MOSAIC_MAX_ORDER,
   versionedGlobalMosaicUrl,
 } from "../domain/global-hips";
-import { HIPS_SURVEYS, surveyForLayer } from "../domain/hips-surveys";
+import { GAIA_HIPS_URL, HIPS_SURVEYS, surveyForLayer } from "../domain/hips-surveys";
 import { creditsOf, mayShow } from "../domain/image-rights";
 import {
   hipsPixelScaleArcsec,
@@ -40,7 +41,7 @@ import {
 } from "../lib/aladin-lite";
 import { drawCellOutline } from "../lib/cell-outline";
 import { loadDeepSky } from "../lib/deep-sky";
-import { resolveHealthyDss2Mirror } from "../lib/hips-health";
+import { gaiaMapIsHealthy, resolveHealthyDss2Mirror } from "../lib/hips-health";
 import { loadPublishedCoverage } from "../lib/hips-moc";
 import {
   createSkyViewController,
@@ -153,6 +154,8 @@ async function fetchPublishedSkyLayer(
   storagePrefix: string,
   signal: AbortSignal,
 ): Promise<PublishedSkyLayer | null> {
+  // The map also works without any database: nothing is published then.
+  if (!DATABASE_CONFIGURED) return null;
   const response = await fetch(publicDerivativeUrl(pointerPath), {
     cache: "no-store",
     signal,
@@ -221,6 +224,7 @@ export function GlobalMosaicObservatory({
   const [zoneMocs, setZoneMocs] = useState<Partial<Record<Zones, SkyMoc>>>({});
 
   useEffect(() => {
+    if (!DATABASE_CONFIGURED) return;
     let cancelled = false;
 
     supabase
@@ -336,10 +340,12 @@ export function GlobalMosaicObservatory({
 
       const [api, mirror] = await Promise.all([
         loadAladinLite(),
-        resolveHealthyDss2Mirror(aborter.signal),
+        mayShow("dss2") ? resolveHealthyDss2Mirror(aborter.signal) : null,
       ]);
+      const dss2Url = mirror?.verified ? mirror.url : null;
+      const gaiaHealthy = dss2Url === null && (await gaiaMapIsHealthy(aborter.signal));
       if (cancelled) return;
-      const sharpSky = mirror.verified ? createSharpSky(mirror.url, haloFile()) : null;
+      const sharpSky = dss2Url ? createSharpSky(dss2Url, haloFile()) : null;
       sharpSkyRef.current = sharpSky;
       setSharpened(sharpSky !== null);
       const deep = deepSources();
@@ -347,25 +353,22 @@ export function GlobalMosaicObservatory({
       seamlessSkyRef.current = seamlessSky;
       // Aladin starts on a server that has just answered: a stalled survey
       // would block its whole image queue. Our own server is the last resort.
-      const initial: { slot: LayerSlot; source: SurveySource } = mirror.verified
-        ? {
-            slot: "dss2",
-            source: {
-              url: sharpSky?.backgroundUrl ?? mirror.url,
-              label: describeLayer("dss2").label,
-            },
-          }
-        : {
-            slot: "sky-map",
-            source: {
-              url: new URL(GLOBAL_MOSAIC_HIPS_URL, window.location.origin).href,
-              label: SKY_MAP_LABEL,
-            },
-          };
-      if (mirror.verified) setMirrorHost(new URL(mirror.url).hostname);
-      else {
+      const startOn = (
+        slot: LayerSlot,
+        url: string,
+      ): { slot: LayerSlot; source: SurveySource } => ({
+        slot,
+        source: { url, label: describeLayer(slot).label },
+      });
+      const initial = dss2Url
+        ? startOn("dss2", sharpSky?.backgroundUrl ?? dss2Url)
+        : gaiaHealthy
+          ? startOn("gaia", GAIA_HIPS_URL)
+          : startOn("sky-map", new URL(GLOBAL_MOSAIC_HIPS_URL, window.location.origin).href);
+      if (dss2Url) setMirrorHost(new URL(dss2Url).hostname);
+      else if (!gaiaHealthy) {
         setBackgroundWarning(
-          "Aucun serveur du fond DSS2 ne répond. Les autres relevés restent utilisables en zoomant.",
+          "Aucun serveur du fond du ciel ne répond. Les autres relevés restent utilisables en zoomant.",
         );
       }
 
@@ -758,8 +761,8 @@ export function GlobalMosaicObservatory({
               <div>
                 <p className="font-medium">Au zoom maximal · images ultra-détaillées</p>
                 <p className="text-xs text-muted-foreground">
-                  Webb, Hubble, Euclid et les grands télescopes au sol prennent le relais là où ils
-                  ont photographié le ciel, avec des étoiles bien plus fines que le fond.
+                  Webb, Hubble et les grands télescopes au sol prennent le relais là où ils ont
+                  photographié le ciel, avec des étoiles bien plus fines que le fond.
                 </p>
               </div>
             </div>
@@ -769,12 +772,24 @@ export function GlobalMosaicObservatory({
                 aria-hidden="true"
               />
               <div>
-                <p className="font-medium">Partout · fond DSS2 affiné</p>
-                <p className="text-xs text-muted-foreground">
-                  Les nébuleuses et leurs couleurs viennent de DSS2. Les étoiles y sont remplacées
-                  par celles de Pan-STARRS au nord, de DESI et DECaPS au sud, deux à trois fois plus
-                  fines.
-                </p>
+                {mayShow("dss2") ? (
+                  <>
+                    <p className="font-medium">Partout · fond DSS2 affiné</p>
+                    <p className="text-xs text-muted-foreground">
+                      Les nébuleuses et leurs couleurs viennent de DSS2. Les étoiles y sont
+                      remplacées par celles de Pan-STARRS au nord, de DESI et DECaPS au sud, deux à
+                      trois fois plus fines.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-medium">Partout · carte des étoiles Gaia</p>
+                    <p className="text-xs text-muted-foreground">
+                      Près de deux milliards d'étoiles mesurées par le satellite Gaia, dessinées
+                      avec leur couleur et leur éclat réels. Les nébuleuses n'y figurent pas.
+                    </p>
+                  </>
+                )}
               </div>
             </div>
             <div className="flex items-start gap-3">
@@ -824,7 +839,9 @@ export function GlobalMosaicObservatory({
             </p>
             {(
               [
-                ["Affiner le fond DSS2", sharpened, toggleSharpening],
+                ...(mayShow("dss2-sharp")
+                  ? [["Affiner le fond DSS2", sharpened, toggleSharpening] as const]
+                  : []),
                 ["Images ultra-détaillées", deepImagesVisible, toggleDeepImages],
               ] as const
             ).map(([label, checked, toggle]) => (

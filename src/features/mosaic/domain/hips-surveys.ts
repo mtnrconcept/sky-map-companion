@@ -1,3 +1,4 @@
+import { mayShow } from "./image-rights";
 import type { LayerSlot } from "./layer-plan";
 
 export type HipsCoverage = "all-sky" | "wide" | "targeted";
@@ -7,6 +8,9 @@ export type HipsReferenceRole = "base" | "wide" | "deep" | "spectral";
 // This independent host avoids the CDS MOC registry timeouts on startup.
 export const DSS2_PUBLIC_HIPS_URL =
   "https://stpubdata.s3.us-east-1.amazonaws.com/mast/skybackgrounds/DSSColor";
+
+/** Every Gaia star drawn with its real colour: a map, not a photograph. */
+export const GAIA_HIPS_URL = "https://skies.esac.esa.int/Gaia/dr4/RGB";
 
 export function canonicalHipsSurveyId(value: string): string {
   // Aladin Lite's own default is P/DSS2/color (without the CDS prefix).
@@ -32,7 +36,7 @@ export interface HipsSurvey {
   credit?: { text: string; url: string };
 }
 
-export const HIPS_SURVEYS: readonly HipsSurvey[] = [
+const ALL_SURVEYS: readonly HipsSurvey[] = [
   {
     id: "CDS/P/PanSTARRS/DR1/color-i-r-g",
     serviceUrl: "https://alasky.cds.unistra.fr/Pan-STARRS/DR1/color-i-r-g",
@@ -297,6 +301,19 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     description: "Fond optique de tout le ciel, à tous les zooms.",
   },
   {
+    id: "ESAVO/P/GAIA/DR4-RGB",
+    serviceUrl: GAIA_HIPS_URL,
+    label: "Carte des étoiles Gaia",
+    provider: "ESA / Gaia DR4",
+    waveband: "Optique",
+    maxOrder: 8,
+    coverage: "all-sky",
+    referenceRole: "wide",
+    layerSlot: "gaia",
+    description: "Près de deux milliards d'étoiles mesurées par Gaia, dessinées avec leur couleur.",
+    credit: { text: "ESA/Gaia/DPAC", url: "https://doi.org/10.5270/esa-qa4lep3" },
+  },
+  {
     id: "CDS/P/2MASS/color",
     serviceUrl: "https://alasky.cds.unistra.fr/2MASS/Color",
     label: "2MASS couleur",
@@ -332,6 +349,11 @@ export const HIPS_SURVEYS: readonly HipsSurvey[] = [
     description: "Couverture ultraviolet GALEX pour comparer les populations stellaires jeunes.",
   },
 ] as const;
+
+/** The surveys whose terms allow this site to show them. */
+export const HIPS_SURVEYS = ALL_SURVEYS.filter(
+  ({ layerSlot }) => layerSlot === undefined || mayShow(layerSlot),
+);
 
 const DEFAULT_HIPS_SURVEY = HIPS_SURVEYS[0]!;
 export const DEFAULT_HIPS_SURVEY_ID = DEFAULT_HIPS_SURVEY.id;

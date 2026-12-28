@@ -5,7 +5,8 @@ import type { SkyMoc } from "./moc";
  * Which image layers belong on screen.
  *
  * The background is DSS2 at every zoom level: one source, so the stars never
- * move and the nebulae keep their look. Finer images are laid over it and fade
+ * move and the nebulae keep their look. Gaia replaces it where DSS2 is absent:
+ * on a site that sells subscriptions, or when all its servers are down. Finer images are laid over it and fade
  * in with the zoom: nothing ever appears at once.
  */
 /**
@@ -45,10 +46,18 @@ export const isPictureSlot = (slot: string): slot is PictureSlot =>
  * outlines. It is only the case in browsers that cannot do better.
  */
 export type LayerSlot =
-  "dss2" | "dss2-sharp" | DeepSlot | "deep" | "sky-map" | "sky-map-standard" | "sky-map-deep";
+  | "gaia"
+  | "dss2"
+  | "dss2-sharp"
+  | DeepSlot
+  | "deep"
+  | "sky-map"
+  | "sky-map-standard"
+  | "sky-map-deep";
 
 /** Bottom to top. JPEG surveys are opaque, so they can only be backgrounds. */
 export const LAYER_ORDER: readonly LayerSlot[] = [
+  "gaia",
   "dss2",
   "dss2-sharp",
   ...DEEP_SLOTS,
@@ -57,7 +66,7 @@ export const LAYER_ORDER: readonly LayerSlot[] = [
   "sky-map-standard",
   "sky-map-deep",
 ];
-export const OPAQUE_SLOTS: ReadonlySet<LayerSlot> = new Set(["dss2"]);
+export const OPAQUE_SLOTS: ReadonlySet<LayerSlot> = new Set(["gaia", "dss2"]);
 export const SKY_MAP_REFINEMENT_SLOTS = ["sky-map-standard", "sky-map-deep"] as const;
 
 /** Screen scales, in arcseconds per pixel, between which a layer fades in. */
@@ -131,7 +140,8 @@ export function planLayers(input: LayerPlanInput): LayerPlan {
   const touches = (slot: LayerSlot) => extent(coverage, slot) !== "none";
 
   const wanted = new Set<LayerSlot>();
-  if (usable("dss2")) wanted.add("dss2");
+  const background = (["dss2", "gaia"] as const).find(usable);
+  if (background) wanted.add(background);
   const scale = view.pixelScaleArcsec;
   const deepImages: DeepSlot[] = [];
   let hidden = false;
