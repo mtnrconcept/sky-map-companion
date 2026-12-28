@@ -1,13 +1,62 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "13.0.4";
+  graphql_public: {
+    Tables: {
+      [_ in never]: never;
+    };
+    Views: {
+      [_ in never]: never;
+    };
+    Functions: {
+      graphql: {
+        Args: { extensions?: Json; operationName?: string; query?: string; variables?: Json };
+        Returns: Json;
+      };
+    };
+    Enums: {
+      [_ in never]: never;
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
   };
   public: {
     Tables: {
+      ai_credit_events: {
+        Row: {
+          action: string;
+          created_at: string;
+          credits: number;
+          id: string;
+          input_tokens: number | null;
+          output_tokens: number | null;
+          state: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          action: string;
+          created_at?: string;
+          credits: number;
+          id?: string;
+          input_tokens?: number | null;
+          output_tokens?: number | null;
+          state?: string;
+          user_id: string;
+        };
+        Update: {
+          action?: string;
+          created_at?: string;
+          credits?: number;
+          id?: string;
+          input_tokens?: number | null;
+          output_tokens?: number | null;
+          state?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       archive_ingest_runs: {
         Row: {
           completed_at: string | null;
@@ -17,8 +66,8 @@ export type Database = {
           id: string;
           max_bytes: number;
           max_files: number;
-          object_id: string;
-          query: Json;
+          object_id: string | null;
+          query: NonNullable<Json>;
           registered_files: number;
           rejected_files: number;
           source_id: string;
@@ -27,6 +76,7 @@ export type Database = {
           status: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           completed_at?: string | null;
           discovered_files?: number;
@@ -35,8 +85,8 @@ export type Database = {
           id?: string;
           max_bytes: number;
           max_files: number;
-          object_id: string;
-          query: Json;
+          object_id?: string | null;
+          query: NonNullable<Json>;
           registered_files?: number;
           rejected_files?: number;
           source_id: string;
@@ -53,8 +103,8 @@ export type Database = {
           id?: string;
           max_bytes?: number;
           max_files?: number;
-          object_id?: string;
-          query?: Json;
+          object_id?: string | null;
+          query?: NonNullable<Json>;
           registered_files?: number;
           rejected_files?: number;
           source_id?: string;
@@ -92,8 +142,8 @@ export type Database = {
           exposure_s: number | null;
           id: string;
           ingest_run_id: string;
-          metadata: Json;
-          object_id: string;
+          metadata: NonNullable<Json>;
+          object_id: string | null;
           observed_at: string | null;
           remote_filename: string;
           remote_url: string;
@@ -103,6 +153,7 @@ export type Database = {
           updated_at: string;
           upload_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           archive_record_id: string;
           byte_size?: number | null;
@@ -114,8 +165,8 @@ export type Database = {
           exposure_s?: number | null;
           id?: string;
           ingest_run_id: string;
-          metadata?: Json;
-          object_id: string;
+          metadata?: NonNullable<Json>;
+          object_id?: string | null;
           observed_at?: string | null;
           remote_filename: string;
           remote_url: string;
@@ -136,8 +187,8 @@ export type Database = {
           exposure_s?: number | null;
           id?: string;
           ingest_run_id?: string;
-          metadata?: Json;
-          object_id?: string;
+          metadata?: NonNullable<Json>;
+          object_id?: string | null;
           observed_at?: string | null;
           remote_filename?: string;
           remote_url?: string;
@@ -172,7 +223,7 @@ export type Database = {
           {
             foreignKeyName: "archive_items_upload_id_fkey";
             columns: ["upload_id"];
-            isOneToOne: true;
+            isOneToOne: false;
             referencedRelation: "astro_uploads";
             referencedColumns: ["id"];
           },
@@ -190,6 +241,7 @@ export type Database = {
           terms_url: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           acknowledgement: string;
           base_url: string;
@@ -228,6 +280,7 @@ export type Database = {
           total_exposure_hours: number | null;
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           bias_count?: number | null;
           darks_count?: number | null;
@@ -297,9 +350,10 @@ export type Database = {
           stacking_job_id: string | null;
           thumbnail_url: string | null;
           total_exposure_hours: number;
-          verification: Json;
+          verification: NonNullable<Json>;
           width_px: number | null;
         };
+        ComputedFields: never;
         Insert: {
           archive_ingest_run_id?: string | null;
           configurations_count?: number;
@@ -332,7 +386,7 @@ export type Database = {
           stacking_job_id?: string | null;
           thumbnail_url?: string | null;
           total_exposure_hours?: number;
-          verification?: Json;
+          verification?: NonNullable<Json>;
           width_px?: number | null;
         };
         Update: {
@@ -367,7 +421,7 @@ export type Database = {
           stacking_job_id?: string | null;
           thumbnail_url?: string | null;
           total_exposure_hours?: number;
-          verification?: Json;
+          verification?: NonNullable<Json>;
           width_px?: number | null;
         };
         Relationships: [
@@ -421,6 +475,7 @@ export type Database = {
           total_lights: number | null;
           type: string;
         };
+        ComputedFields: never;
         Insert: {
           common_name?: string | null;
           created_at?: string;
@@ -464,7 +519,7 @@ export type Database = {
       astro_quality_metrics: {
         Row: {
           blockers: string[];
-          breakdown: Json;
+          breakdown: NonNullable<Json>;
           clipped_black_fraction: number;
           eccentricity: number;
           eligible: boolean;
@@ -479,9 +534,10 @@ export type Database = {
           upload_id: string;
           usable_coverage: number;
         };
+        ComputedFields: never;
         Insert: {
           blockers?: string[];
-          breakdown: Json;
+          breakdown: NonNullable<Json>;
           clipped_black_fraction: number;
           eccentricity: number;
           eligible: boolean;
@@ -498,7 +554,7 @@ export type Database = {
         };
         Update: {
           blockers?: string[];
-          breakdown?: Json;
+          breakdown?: NonNullable<Json>;
           clipped_black_fraction?: number;
           eccentricity?: number;
           eligible?: boolean;
@@ -547,6 +603,7 @@ export type Database = {
           total_exposure_hours: number | null;
           weighting_mode: string | null;
         };
+        ComputedFields: never;
         Insert: {
           ai_pipeline_log?: Json | null;
           bias_ids?: string[] | null;
@@ -614,6 +671,7 @@ export type Database = {
           upload_id: string;
           usable_fraction: number;
         };
+        ComputedFields: never;
         Insert: {
           astrometric_solution_id?: string | null;
           coverage_fraction: number;
@@ -678,6 +736,7 @@ export type Database = {
           id: string;
           instrument_group: string | null;
           latitude: number | null;
+          legacy_storage_path: string | null;
           licence_accepted_at: string | null;
           licence_code: string | null;
           longitude: number | null;
@@ -691,7 +750,7 @@ export type Database = {
           pipeline_version: string;
           pixel_size_um: number | null;
           processing_version: number;
-          provenance: Json;
+          provenance: NonNullable<Json>;
           quality_score: number | null;
           rejected: boolean | null;
           rejection_reason: string | null;
@@ -707,7 +766,12 @@ export type Database = {
           source_kind: string;
           star_count: number | null;
           status: string | null;
+          storage_backend: string;
+          storage_bucket: string | null;
+          storage_key: string | null;
+          storage_migrated_at: string | null;
           storage_path: string;
+          storage_verified_at: string | null;
           telescope: string | null;
           temperature_c: number | null;
           updated_at: string;
@@ -715,6 +779,7 @@ export type Database = {
           user_id: string | null;
           xp_awarded: number;
         };
+        ComputedFields: never;
         Insert: {
           ai_analysis?: Json | null;
           altitude_m?: number | null;
@@ -741,6 +806,7 @@ export type Database = {
           id?: string;
           instrument_group?: string | null;
           latitude?: number | null;
+          legacy_storage_path?: string | null;
           licence_accepted_at?: string | null;
           licence_code?: string | null;
           longitude?: number | null;
@@ -754,7 +820,7 @@ export type Database = {
           pipeline_version?: string;
           pixel_size_um?: number | null;
           processing_version?: number;
-          provenance?: Json;
+          provenance?: NonNullable<Json>;
           quality_score?: number | null;
           rejected?: boolean | null;
           rejection_reason?: string | null;
@@ -770,7 +836,12 @@ export type Database = {
           source_kind?: string;
           star_count?: number | null;
           status?: string | null;
+          storage_backend?: string;
+          storage_bucket?: string | null;
+          storage_key?: string | null;
+          storage_migrated_at?: string | null;
           storage_path: string;
+          storage_verified_at?: string | null;
           telescope?: string | null;
           temperature_c?: number | null;
           updated_at?: string;
@@ -804,6 +875,7 @@ export type Database = {
           id?: string;
           instrument_group?: string | null;
           latitude?: number | null;
+          legacy_storage_path?: string | null;
           licence_accepted_at?: string | null;
           licence_code?: string | null;
           longitude?: number | null;
@@ -817,7 +889,7 @@ export type Database = {
           pipeline_version?: string;
           pixel_size_um?: number | null;
           processing_version?: number;
-          provenance?: Json;
+          provenance?: NonNullable<Json>;
           quality_score?: number | null;
           rejected?: boolean | null;
           rejection_reason?: string | null;
@@ -833,7 +905,12 @@ export type Database = {
           source_kind?: string;
           star_count?: number | null;
           status?: string | null;
+          storage_backend?: string;
+          storage_bucket?: string | null;
+          storage_key?: string | null;
+          storage_migrated_at?: string | null;
           storage_path?: string;
+          storage_verified_at?: string | null;
           telescope?: string | null;
           temperature_c?: number | null;
           updated_at?: string;
@@ -863,7 +940,7 @@ export type Database = {
           center_dec_deg: number;
           center_ra_deg: number;
           confidence: number;
-          footprint: Json;
+          footprint: NonNullable<Json>;
           id: string;
           matched_stars: number;
           native_pixel_scale_arcsec: number;
@@ -873,13 +950,14 @@ export type Database = {
           rotation_deg: number;
           solved_at: string;
           upload_id: string;
-          wcs_header: Json;
+          wcs_header: NonNullable<Json>;
         };
+        ComputedFields: never;
         Insert: {
           center_dec_deg: number;
           center_ra_deg: number;
           confidence: number;
-          footprint: Json;
+          footprint: NonNullable<Json>;
           id?: string;
           matched_stars: number;
           native_pixel_scale_arcsec: number;
@@ -889,13 +967,13 @@ export type Database = {
           rotation_deg: number;
           solved_at?: string;
           upload_id: string;
-          wcs_header?: Json;
+          wcs_header?: NonNullable<Json>;
         };
         Update: {
           center_dec_deg?: number;
           center_ra_deg?: number;
           confidence?: number;
-          footprint?: Json;
+          footprint?: NonNullable<Json>;
           id?: string;
           matched_stars?: number;
           native_pixel_scale_arcsec?: number;
@@ -905,7 +983,7 @@ export type Database = {
           rotation_deg?: number;
           solved_at?: string;
           upload_id?: string;
-          wcs_header?: Json;
+          wcs_header?: NonNullable<Json>;
         };
         Relationships: [
           {
@@ -917,19 +995,41 @@ export type Database = {
           },
         ];
       };
+      billing_customers: {
+        Row: {
+          created_at: string;
+          stripe_customer_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          stripe_customer_id: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          stripe_customer_id?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       comments: {
         Row: {
           content: string;
           created_at: string;
+          hidden_at: string | null;
           id: string;
           parent_comment_id: string | null;
           post_id: string;
           updated_at: string;
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           content: string;
           created_at?: string;
+          hidden_at?: string | null;
           id?: string;
           parent_comment_id?: string | null;
           post_id: string;
@@ -939,6 +1039,7 @@ export type Database = {
         Update: {
           content?: string;
           created_at?: string;
+          hidden_at?: string | null;
           id?: string;
           parent_comment_id?: string | null;
           post_id?: string;
@@ -962,6 +1063,46 @@ export type Database = {
           },
         ];
       };
+      content_reports: {
+        Row: {
+          created_at: string;
+          details: string | null;
+          id: string;
+          reason: string;
+          reporter_id: string;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          status: string;
+          target_id: string;
+          target_type: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          details?: string | null;
+          id?: string;
+          reason: string;
+          reporter_id: string;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          status?: string;
+          target_id: string;
+          target_type: string;
+        };
+        Update: {
+          created_at?: string;
+          details?: string | null;
+          id?: string;
+          reason?: string;
+          reporter_id?: string;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          status?: string;
+          target_id?: string;
+          target_type?: string;
+        };
+        Relationships: [];
+      };
       cosmos_events: {
         Row: {
           ai_analysis: Json | null;
@@ -984,6 +1125,7 @@ export type Database = {
           triangulation: Json | null;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           ai_analysis?: Json | null;
           cluster_key?: string | null;
@@ -1047,8 +1189,10 @@ export type Database = {
           observed_at: string;
           phenomenon_type: string;
           status: string | null;
+          submission_fingerprint: string | null;
           user_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           ai_analysis?: Json | null;
           ai_confidence?: number | null;
@@ -1067,6 +1211,7 @@ export type Database = {
           observed_at?: string;
           phenomenon_type: string;
           status?: string | null;
+          submission_fingerprint?: string | null;
           user_id?: string | null;
         };
         Update: {
@@ -1087,6 +1232,7 @@ export type Database = {
           observed_at?: string;
           phenomenon_type?: string;
           status?: string | null;
+          submission_fingerprint?: string | null;
           user_id?: string | null;
         };
         Relationships: [
@@ -1114,6 +1260,7 @@ export type Database = {
           observation_ids: string[];
           trajectory: Json | null;
         };
+        ComputedFields: never;
         Insert: {
           computed_at?: string;
           confidence?: number | null;
@@ -1159,6 +1306,7 @@ export type Database = {
           object_id: string;
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
@@ -1180,6 +1328,7 @@ export type Database = {
           following_id: string;
           id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           follower_id: string;
@@ -1191,6 +1340,79 @@ export type Database = {
           follower_id?: string;
           following_id?: string;
           id?: string;
+        };
+        Relationships: [];
+      };
+      hips_reference_surveys: {
+        Row: {
+          attribution_text: string;
+          coverage_class: string;
+          created_at: string;
+          enabled: boolean;
+          federation_allowed: boolean;
+          hips_order: number | null;
+          hips_url: string;
+          id: string;
+          ingestion_allowed: boolean;
+          label: string;
+          last_verified_at: string | null;
+          metadata: NonNullable<Json>;
+          moc_url: string | null;
+          priority: number;
+          provider: string;
+          redistribution_policy: string;
+          rights_uri: string | null;
+          spatial_resolution_arcsec: number | null;
+          spectral_role: string;
+          updated_at: string;
+          waveband: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attribution_text: string;
+          coverage_class: string;
+          created_at?: string;
+          enabled?: boolean;
+          federation_allowed?: boolean;
+          hips_order?: number | null;
+          hips_url: string;
+          id: string;
+          ingestion_allowed?: boolean;
+          label: string;
+          last_verified_at?: string | null;
+          metadata?: NonNullable<Json>;
+          moc_url?: string | null;
+          priority?: number;
+          provider: string;
+          redistribution_policy?: string;
+          rights_uri?: string | null;
+          spatial_resolution_arcsec?: number | null;
+          spectral_role: string;
+          updated_at?: string;
+          waveband: string;
+        };
+        Update: {
+          attribution_text?: string;
+          coverage_class?: string;
+          created_at?: string;
+          enabled?: boolean;
+          federation_allowed?: boolean;
+          hips_order?: number | null;
+          hips_url?: string;
+          id?: string;
+          ingestion_allowed?: boolean;
+          label?: string;
+          last_verified_at?: string | null;
+          metadata?: NonNullable<Json>;
+          moc_url?: string | null;
+          priority?: number;
+          provider?: string;
+          redistribution_policy?: string;
+          rights_uri?: string | null;
+          spatial_resolution_arcsec?: number | null;
+          spectral_role?: string;
+          updated_at?: string;
+          waveband?: string;
         };
         Relationships: [];
       };
@@ -1206,6 +1428,7 @@ export type Database = {
           image_ids: string[];
           object_id: string;
         };
+        ComputedFields: never;
         Insert: {
           analysis_metadata?: Json | null;
           comparison_date?: string;
@@ -1237,6 +1460,7 @@ export type Database = {
           post_id: string;
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
@@ -1272,6 +1496,7 @@ export type Database = {
           reason_code: string | null;
           upload_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           action: string;
           actor_user_id?: string | null;
@@ -1332,13 +1557,14 @@ export type Database = {
           planned_tiles_sha256: string | null;
           preflight_locked_at: string | null;
           published_tiles: number;
-          recipe: Json;
+          recipe: NonNullable<Json>;
           source_inventory_sha256: string | null;
           source_job_id: string | null;
           status: string;
           updated_at: string;
-          verification: Json;
+          verification: NonNullable<Json>;
         };
+        ComputedFields: never;
         Insert: {
           activated_at?: string | null;
           archive_ingest_run_id?: string | null;
@@ -1357,12 +1583,12 @@ export type Database = {
           planned_tiles_sha256?: string | null;
           preflight_locked_at?: string | null;
           published_tiles?: number;
-          recipe: Json;
+          recipe: NonNullable<Json>;
           source_inventory_sha256?: string | null;
           source_job_id?: string | null;
           status?: string;
           updated_at?: string;
-          verification?: Json;
+          verification?: NonNullable<Json>;
         };
         Update: {
           activated_at?: string | null;
@@ -1382,12 +1608,12 @@ export type Database = {
           planned_tiles_sha256?: string | null;
           preflight_locked_at?: string | null;
           published_tiles?: number;
-          recipe?: Json;
+          recipe?: NonNullable<Json>;
           source_inventory_sha256?: string | null;
           source_job_id?: string | null;
           status?: string;
           updated_at?: string;
-          verification?: Json;
+          verification?: NonNullable<Json>;
         };
         Relationships: [
           {
@@ -1422,6 +1648,7 @@ export type Database = {
           slug: string;
           spectral_band: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           current_generation_id?: string | null;
@@ -1448,10 +1675,85 @@ export type Database = {
           },
         ];
       };
+      mosaic_quality_decisions: {
+        Row: {
+          candidate_master_id: string | null;
+          candidate_upload_id: string | null;
+          coverage_key: string;
+          created_at: string;
+          decision: string;
+          id: string;
+          object_id: string | null;
+          policy_version: string;
+          previous_master_id: string | null;
+          quality_metrics: NonNullable<Json>;
+          reason_codes: string[];
+          spectral_role: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          candidate_master_id?: string | null;
+          candidate_upload_id?: string | null;
+          coverage_key: string;
+          created_at?: string;
+          decision: string;
+          id?: string;
+          object_id?: string | null;
+          policy_version: string;
+          previous_master_id?: string | null;
+          quality_metrics?: NonNullable<Json>;
+          reason_codes?: string[];
+          spectral_role: string;
+        };
+        Update: {
+          candidate_master_id?: string | null;
+          candidate_upload_id?: string | null;
+          coverage_key?: string;
+          created_at?: string;
+          decision?: string;
+          id?: string;
+          object_id?: string | null;
+          policy_version?: string;
+          previous_master_id?: string | null;
+          quality_metrics?: NonNullable<Json>;
+          reason_codes?: string[];
+          spectral_role?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "mosaic_quality_decisions_candidate_master_id_fkey";
+            columns: ["candidate_master_id"];
+            isOneToOne: false;
+            referencedRelation: "astro_masters";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mosaic_quality_decisions_candidate_upload_id_fkey";
+            columns: ["candidate_upload_id"];
+            isOneToOne: false;
+            referencedRelation: "astro_uploads";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mosaic_quality_decisions_object_id_fkey";
+            columns: ["object_id"];
+            isOneToOne: false;
+            referencedRelation: "astro_objects";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mosaic_quality_decisions_previous_master_id_fkey";
+            columns: ["previous_master_id"];
+            isOneToOne: false;
+            referencedRelation: "astro_masters";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       mosaic_tiles: {
         Row: {
           byte_size: number;
-          contribution_weights: Json;
+          contribution_weights: NonNullable<Json>;
           created_at: string;
           generation_id: string;
           healpix_index: number;
@@ -1462,9 +1764,10 @@ export type Database = {
           source_upload_ids: string[];
           storage_path: string;
         };
+        ComputedFields: never;
         Insert: {
           byte_size: number;
-          contribution_weights?: Json;
+          contribution_weights?: NonNullable<Json>;
           created_at?: string;
           generation_id: string;
           healpix_index: number;
@@ -1477,7 +1780,7 @@ export type Database = {
         };
         Update: {
           byte_size?: number;
-          contribution_weights?: Json;
+          contribution_weights?: NonNullable<Json>;
           created_at?: string;
           generation_id?: string;
           healpix_index?: number;
@@ -1509,6 +1812,7 @@ export type Database = {
           observed_at: string;
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
@@ -1536,6 +1840,7 @@ export type Database = {
           comments_count: number | null;
           content: string;
           created_at: string;
+          hidden_at: string | null;
           id: string;
           image_ids: string[] | null;
           likes_count: number | null;
@@ -1546,10 +1851,12 @@ export type Database = {
           user_id: string;
           visibility: string | null;
         };
+        ComputedFields: never;
         Insert: {
           comments_count?: number | null;
           content: string;
           created_at?: string;
+          hidden_at?: string | null;
           id?: string;
           image_ids?: string[] | null;
           likes_count?: number | null;
@@ -1564,6 +1871,7 @@ export type Database = {
           comments_count?: number | null;
           content?: string;
           created_at?: string;
+          hidden_at?: string | null;
           id?: string;
           image_ids?: string[] | null;
           likes_count?: number | null;
@@ -1579,7 +1887,7 @@ export type Database = {
       processing_job_events: {
         Row: {
           created_at: string;
-          detail: Json;
+          detail: NonNullable<Json>;
           from_status: string | null;
           id: number;
           job_id: string;
@@ -1587,9 +1895,10 @@ export type Database = {
           to_status: string;
           worker_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
-          detail?: Json;
+          detail?: NonNullable<Json>;
           from_status?: string | null;
           id?: never;
           job_id: string;
@@ -1599,7 +1908,7 @@ export type Database = {
         };
         Update: {
           created_at?: string;
-          detail?: Json;
+          detail?: NonNullable<Json>;
           from_status?: string | null;
           id?: never;
           job_id?: string;
@@ -1636,7 +1945,7 @@ export type Database = {
           max_attempts: number;
           object_id: string | null;
           owner_user_id: string | null;
-          payload: Json;
+          payload: NonNullable<Json>;
           pipeline_version: string;
           progress: number;
           result: Json | null;
@@ -1645,6 +1954,7 @@ export type Database = {
           upload_id: string | null;
           version: number;
         };
+        ComputedFields: never;
         Insert: {
           attempts?: number;
           available_at?: string;
@@ -1663,7 +1973,7 @@ export type Database = {
           max_attempts?: number;
           object_id?: string | null;
           owner_user_id?: string | null;
-          payload?: Json;
+          payload?: NonNullable<Json>;
           pipeline_version?: string;
           progress?: number;
           result?: Json | null;
@@ -1690,7 +2000,7 @@ export type Database = {
           max_attempts?: number;
           object_id?: string | null;
           owner_user_id?: string | null;
-          payload?: Json;
+          payload?: NonNullable<Json>;
           pipeline_version?: string;
           progress?: number;
           result?: Json | null;
@@ -1732,6 +2042,7 @@ export type Database = {
       };
       profiles: {
         Row: {
+          avatar_path: string | null;
           avatar_url: string | null;
           bio: string | null;
           created_at: string;
@@ -1742,10 +2053,14 @@ export type Database = {
           location: string | null;
           mosaic_anonymous: boolean;
           posts_count: number | null;
+          terms_accepted_at: string | null;
+          terms_version: string | null;
           updated_at: string;
           website: string | null;
         };
+        ComputedFields: never;
         Insert: {
+          avatar_path?: string | null;
           avatar_url?: string | null;
           bio?: string | null;
           created_at?: string;
@@ -1756,10 +2071,13 @@ export type Database = {
           location?: string | null;
           mosaic_anonymous?: boolean;
           posts_count?: number | null;
+          terms_accepted_at?: string | null;
+          terms_version?: string | null;
           updated_at?: string;
           website?: string | null;
         };
         Update: {
+          avatar_path?: string | null;
           avatar_url?: string | null;
           bio?: string | null;
           created_at?: string;
@@ -1770,6 +2088,8 @@ export type Database = {
           location?: string | null;
           mosaic_anonymous?: boolean;
           posts_count?: number | null;
+          terms_accepted_at?: string | null;
+          terms_version?: string | null;
           updated_at?: string;
           website?: string | null;
         };
@@ -1785,6 +2105,7 @@ export type Database = {
           name: string;
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
@@ -1812,6 +2133,7 @@ export type Database = {
           post_id: string;
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
@@ -1834,6 +2156,22 @@ export type Database = {
           },
         ];
       };
+      site_admins: {
+        Row: {
+          created_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       sky_coverage_cells: {
         Row: {
           anonymous_attribution: boolean;
@@ -1849,6 +2187,7 @@ export type Database = {
           resolution_class: string;
           source_kind: string;
         };
+        ComputedFields: never;
         Insert: {
           anonymous_attribution?: boolean;
           attribution_text?: string | null;
@@ -1894,12 +2233,56 @@ export type Database = {
           },
         ];
       };
+      subscriptions: {
+        Row: {
+          billing_interval: string;
+          cancel_at_period_end: boolean;
+          current_period_end: string | null;
+          monthly_credits: number;
+          plan: string;
+          source: string;
+          started_at: string;
+          status: string;
+          stripe_subscription_id: string | null;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          billing_interval: string;
+          cancel_at_period_end?: boolean;
+          current_period_end?: string | null;
+          monthly_credits: number;
+          plan: string;
+          source: string;
+          started_at?: string;
+          status: string;
+          stripe_subscription_id?: string | null;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          billing_interval?: string;
+          cancel_at_period_end?: boolean;
+          current_period_end?: string | null;
+          monthly_credits?: number;
+          plan?: string;
+          source?: string;
+          started_at?: string;
+          status?: string;
+          stripe_subscription_id?: string | null;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       user_images: {
         Row: {
           ai_detection_metadata: Json | null;
           ai_detection_score: number | null;
           file_size: number;
           height: number | null;
+          hidden_at: string | null;
           id: string;
           image_url: string;
           is_ai_generated: boolean | null;
@@ -1914,11 +2297,13 @@ export type Database = {
           vision_analysis: Json | null;
           width: number | null;
         };
+        ComputedFields: never;
         Insert: {
           ai_detection_metadata?: Json | null;
           ai_detection_score?: number | null;
           file_size: number;
           height?: number | null;
+          hidden_at?: string | null;
           id?: string;
           image_url: string;
           is_ai_generated?: boolean | null;
@@ -1938,6 +2323,7 @@ export type Database = {
           ai_detection_score?: number | null;
           file_size?: number;
           height?: number | null;
+          hidden_at?: string | null;
           id?: string;
           image_url?: string;
           is_ai_generated?: boolean | null;
@@ -1954,6 +2340,43 @@ export type Database = {
         };
         Relationships: [];
       };
+      withdrawal_requests: {
+        Row: {
+          completed_at: string | null;
+          id: string;
+          paid_cents: number;
+          plan: string;
+          refund_cents: number;
+          requested_at: string;
+          status: string;
+          stripe_subscription_id: string;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          completed_at?: string | null;
+          id?: string;
+          paid_cents: number;
+          plan: string;
+          refund_cents: number;
+          requested_at?: string;
+          status?: string;
+          stripe_subscription_id: string;
+          user_id?: string | null;
+        };
+        Update: {
+          completed_at?: string | null;
+          id?: string;
+          paid_cents?: number;
+          plan?: string;
+          refund_cents?: number;
+          requested_at?: string;
+          status?: string;
+          stripe_subscription_id?: string;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
       xp_ledger: {
         Row: {
           created_at: string;
@@ -1967,6 +2390,7 @@ export type Database = {
           upload_id: string | null;
           user_id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           event_type: string;
@@ -2006,9 +2430,16 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      cancel_processing_job: {
-        Args: { p_job_id: string; p_user_id: string };
-        Returns: boolean;
+      cancel_processing_job: { Args: { p_job_id: string; p_user_id: string }; Returns: boolean };
+      complete_cosmos_analysis: {
+        Args: {
+          p_observation_id: string;
+          p_observation_ids: string[];
+          p_snapshot: string;
+          p_solution?: Json;
+          p_user_id: string;
+        };
+        Returns: Json;
       };
       get_active_events: {
         Args: { since_hours?: number };
@@ -2025,9 +2456,26 @@ export type Database = {
           triangulation: Json;
         }[];
       };
-      get_archive_master_status_v9: {
-        Args: { p_object_id?: string };
-        Returns: Json;
+      get_ai_credit_balance: { Args: { p_user_id: string }; Returns: Json };
+      get_archive_master_status_v9: { Args: { p_object_id?: string }; Returns: Json };
+      get_community_feed: {
+        Args: { p_author?: string; p_before?: string; p_limit?: number; p_post?: string };
+        Returns: {
+          author_id: string;
+          avatar_path: string;
+          comments_count: number;
+          content: string;
+          created_at: string;
+          display_name: string;
+          hidden: boolean;
+          image_ids: string[];
+          likes_count: number;
+          object_id: string;
+          object_name: string;
+          post_id: string;
+          shares_count: number;
+          user_liked: boolean;
+        }[];
       };
       get_contribution_recommendations: {
         Args: { limit_count?: number; p_user_id: string };
@@ -2042,6 +2490,11 @@ export type Database = {
           type: string;
         }[];
       };
+      get_cosmos_analysis_context: {
+        Args: { p_observation_id: string; p_user_id: string };
+        Returns: Json;
+      };
+      get_cosmos_runtime_status: { Args: Record<PropertyKey, never>; Returns: Json };
       get_mosaic_cells: {
         Args: { p_indices: number[]; p_order: number };
         Returns: {
@@ -2055,6 +2508,18 @@ export type Database = {
           pioneer_user_id: string;
           resolution_class: string;
           tile_path: string;
+        }[];
+      };
+      get_post_comments: {
+        Args: { p_post_id: string };
+        Returns: {
+          avatar_path: string;
+          content: string;
+          created_at: string;
+          display_name: string;
+          hidden: boolean;
+          id: string;
+          user_id: string;
         }[];
       };
       get_public_cosmos_events: {
@@ -2088,6 +2553,19 @@ export type Database = {
           status: string;
         }[];
       };
+      get_public_profile: {
+        Args: { p_user_id: string };
+        Returns: {
+          avatar_path: string;
+          bio: string;
+          display_name: string;
+          followers_count: number;
+          following_count: number;
+          id: string;
+          location: string;
+          posts_count: number;
+        }[];
+      };
       get_recent_observations: {
         Args: {
           lat_center: number;
@@ -2114,6 +2592,7 @@ export type Database = {
           observed_at: string;
           phenomenon_type: string;
           status: string | null;
+          submission_fingerprint: string | null;
           user_id: string | null;
         }[];
         SetofOptions: {
@@ -2158,13 +2637,61 @@ export type Database = {
           xp_total: number;
         }[];
       };
-      request_stack_job: {
+      issue_archive_catalog_runner_credential: { Args: Record<PropertyKey, never>; Returns: Json };
+      issue_archive_m31_runner_credential: { Args: Record<PropertyKey, never>; Returns: Json };
+      issue_archive_public_runner_credential: { Args: Record<PropertyKey, never>; Returns: Json };
+      list_science_queue_recovery_jobs: {
+        Args: { p_limit?: number };
+        Returns: {
+          idempotency_key: string;
+          job_id: string;
+          job_type: string;
+        }[];
+      };
+      prepare_account_deletion: { Args: { p_user_id: string }; Returns: undefined };
+      refund_ai_credits: { Args: { p_event_id: string }; Returns: boolean };
+      register_r2_astro_upload_edge: {
         Args: {
-          p_idempotency_key: string;
+          p_file_size_bytes: number;
+          p_frame_type: string;
+          p_licence_code: string;
+          p_metadata?: Json;
           p_object_id: string;
+          p_original_filename: string;
+          p_pipeline_version?: string;
+          p_storage_bucket: string;
+          p_storage_key: string;
           p_user_id: string;
         };
+        Returns: {
+          idempotency_key: string;
+          job_id: string;
+          replayed: boolean;
+          upload_id: string;
+        }[];
+      };
+      request_stack_job: {
+        Args: { p_idempotency_key: string; p_object_id: string; p_user_id: string };
         Returns: Json;
+      };
+      resolve_global_mosaic_tile: {
+        Args: { p_index: number; p_order: number };
+        Returns: {
+          contributing_sources: number;
+          generation: number;
+          layer_slug: string;
+          object_id: string;
+          tile_path: string;
+        }[];
+      };
+      revoke_archive_catalog_runner_credential: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      revoke_archive_m31_runner_credential: { Args: Record<PropertyKey, never>; Returns: boolean };
+      revoke_archive_public_runner_credential: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
       };
       search_astro_objects: {
         Args: {
@@ -2199,6 +2726,19 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      spend_ai_credits: {
+        Args: { p_action: string; p_credits: number; p_user_id: string };
+        Returns: Json;
+      };
+      submit_cosmos_observation: {
+        Args: {
+          p_fingerprint: string;
+          p_payload: Json;
+          p_submission_id: string;
+          p_user_id: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;
@@ -2223,9 +2763,7 @@ export type Tables<
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
-}
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R;
@@ -2248,9 +2786,7 @@ export type TablesInsert<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
-}
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Insert: infer I;
     }
@@ -2272,9 +2808,7 @@ export type TablesUpdate<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
-}
+> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Update: infer U;
     }
@@ -2296,9 +2830,7 @@ export type Enums<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
     : never) = never,
-> = DefaultSchemaEnumNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
-}
+> = DefaultSchemaEnumNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
@@ -2312,15 +2844,16 @@ export type CompositeTypes<
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
     : never) = never,
-> = PublicCompositeTypeNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
-}
+> = PublicCompositeTypeNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
     ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
     : never;
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },
