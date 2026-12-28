@@ -69,6 +69,7 @@ function AstroStackPage() {
     isStatusStale,
     userUploads,
     isLoadingObjects,
+    objectsError,
     isSubmittingStack,
     isPipelineActive,
     searchQuery,
@@ -147,6 +148,7 @@ function AstroStackPage() {
               searchQuery={searchQuery}
               onSearch={setSearchQuery}
               isLoading={isLoadingObjects}
+              failed={objectsError}
             />
           </div>
 

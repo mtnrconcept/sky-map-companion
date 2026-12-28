@@ -224,6 +224,6 @@ export async function handleChat(request: Request): Promise<Response> {
   void result.consumeStream();
   return result.toUIMessageStreamResponse({
     headers: { "Cache-Control": "no-store", "X-AI-Credits-Remaining": String(spending.remaining) },
-    onError: () => "Vega n'a pas pu répondre. Votre crédit a été rendu.",
+    onError: () => JSON.stringify({ error: "Vega n'a pas pu répondre. Votre crédit a été rendu." }),
   });
 }

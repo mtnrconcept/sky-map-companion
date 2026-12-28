@@ -30,7 +30,7 @@ const links = [
 export function AppNav({ compact = false }: { compact?: boolean }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
-    <nav className="flex items-center gap-1">
+    <nav className="flex items-center sm:gap-1">
       {links.map((l) => {
         const active = l.to === "/" ? pathname === "/" : pathname.startsWith(l.to);
         return (
@@ -39,14 +39,14 @@ export function AppNav({ compact = false }: { compact?: boolean }) {
             to={l.to}
             aria-label={l.label}
             className={cn(
-              "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+              "flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs sm:px-2.5 font-medium transition-colors",
               active
                 ? "bg-primary/15 text-primary"
                 : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           >
             <l.icon className="size-3.5" />
-            <span className={compact ? "hidden sm:inline" : ""}>{l.label}</span>
+            <span className={compact ? "hidden lg:inline" : ""}>{l.label}</span>
           </Link>
         );
       })}
@@ -54,7 +54,7 @@ export function AppNav({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function AccountLink() {
+export function AccountLink() {
   const { user } = useAuth();
   return (
     <Link

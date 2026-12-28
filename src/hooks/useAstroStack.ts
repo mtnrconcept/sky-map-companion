@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
+import { DATABASE_CONFIGURED } from "@/lib/database";
 import { toast } from "sonner";
 import { startAstroContributionUpload } from "@/features/astrostack/api/contribution-upload";
 import {
@@ -115,12 +116,17 @@ export function useAstroStack() {
   const [isStatusStale, setIsStatusStale] = useState(false);
   const [userUploads, setUserUploads] = useState<UploadProgress[]>([]);
   const [isLoadingObjects, setIsLoadingObjects] = useState(false);
+  const [objectsError, setObjectsError] = useState(false);
   const [isSubmittingStack, setIsSubmittingStack] = useState(false);
   const [statusRefreshKey, setStatusRefreshKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Charge la liste des objets
   const loadObjects = useCallback(async (query = "") => {
+    if (!DATABASE_CONFIGURED) {
+      setObjectsError(true);
+      return;
+    }
     setIsLoadingObjects(true);
     try {
       let q = supabase
@@ -133,7 +139,8 @@ export function useAstroStack() {
         q = q.or(`id.ilike.%${query}%,common_name.ilike.%${query}%`);
       }
 
-      const { data } = await q;
+      const { data, error } = await q;
+      setObjectsError(error !== null);
       if (data) setObjects(data as AstroObject[]);
     } finally {
       setIsLoadingObjects(false);
@@ -423,6 +430,7 @@ export function useAstroStack() {
     isStatusStale,
     userUploads,
     isLoadingObjects,
+    objectsError,
     isSubmittingStack,
     isPipelineActive: astroStackStatusIsActive(publicStatus),
     searchQuery,

@@ -1,12 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Moon, Clock, LocateFixed, Sparkles } from "lucide-react";
 import { SkyCanvas } from "@/components/SkyCanvas";
 import { ObjectPanel } from "@/components/ObjectPanel";
-import { AppNav } from "@/components/AppNav";
+import { AccountLink, AppNav } from "@/components/AppNav";
 import { PlaceButton } from "@/features/places/PlaceButton";
 import { useSky } from "@/lib/sky-store";
-import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 
@@ -33,7 +32,6 @@ export const Route = createFileRoute("/")({
 function SkyPage() {
   const { date, offsetMinutes, setOffsetMinutes, resetToNow, nightMode, toggleNightMode } =
     useSky();
-  const { user } = useAuth();
   const [compass, setCompass] = useState(false);
 
   return (
@@ -70,23 +68,23 @@ function SkyPage() {
         >
           <Moon className="size-4" />
         </Button>
-        <Button asChild size="sm" variant="secondary">
-          <Link to={user ? "/compte" : "/auth"}>{user ? "Mon compte" : "Se connecter"}</Link>
-        </Button>
+        <AccountLink />
       </header>
 
       <div className="glass pointer-events-auto absolute inset-x-3 bottom-3 z-10 flex items-center gap-3 rounded-xl px-4 py-3 sm:inset-x-auto sm:left-3 sm:w-[360px]">
         <Clock className="size-4 shrink-0 text-primary" />
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-sm" suppressHydrationWarning>
-            {date.toLocaleString("fr-FR", {
-              weekday: "short",
-              day: "2-digit",
-              month: "short",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </p>
+          <ClientOnly fallback={<p className="font-mono text-sm">&nbsp;</p>}>
+            <p className="font-mono text-sm">
+              {date.toLocaleString("fr-FR", {
+                weekday: "short",
+                day: "2-digit",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </p>
+          </ClientOnly>
 
           <Slider
             className="mt-2"

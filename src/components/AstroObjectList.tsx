@@ -10,6 +10,7 @@ interface Props {
   searchQuery: string;
   onSearch: (q: string) => void;
   isLoading: boolean;
+  failed: boolean;
 }
 
 const TYPE_ICONS: Record<string, string> = {
@@ -36,6 +37,7 @@ export function AstroObjectList({
   searchQuery,
   onSearch,
   isLoading,
+  failed,
 }: Props) {
   return (
     <div className="flex flex-col h-full">
@@ -55,7 +57,7 @@ export function AstroObjectList({
           </div>
         ) : objects.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-            Aucun objet trouvé
+            {failed ? "La liste ne se charge pas." : "Aucun objet trouvé"}
           </div>
         ) : (
           objects.map((obj) => (

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
@@ -266,9 +266,12 @@ function AssistantPage() {
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pb-6">
         <div className="flex flex-wrap items-center gap-2 py-3">
           <Badge variant="outline">{location.name}</Badge>
-          <Badge variant="outline" suppressHydrationWarning>
-            {date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
-          </Badge>
+          {/* Le serveur ne connaît pas le fuseau horaire de la personne. */}
+          <ClientOnly>
+            <Badge variant="outline">
+              {date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+            </Badge>
+          </ClientOnly>
           <Button size="sm" variant={compassOn ? "default" : "outline"} onClick={enableCompass}>
             <Compass className="size-4" />
             {compassOn

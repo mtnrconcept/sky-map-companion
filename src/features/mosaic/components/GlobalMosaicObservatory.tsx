@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
+import { DATABASE_CONFIGURED } from "@/lib/database";
 import { selectionFromClick, type MapSelection } from "../domain/cell-selection";
 import {
   GLOBAL_MOSAIC_HIPS_URL,
@@ -153,6 +154,8 @@ async function fetchPublishedSkyLayer(
   storagePrefix: string,
   signal: AbortSignal,
 ): Promise<PublishedSkyLayer | null> {
+  // The map also works without any database: nothing is published then.
+  if (!DATABASE_CONFIGURED) return null;
   const response = await fetch(publicDerivativeUrl(pointerPath), {
     cache: "no-store",
     signal,
@@ -221,6 +224,7 @@ export function GlobalMosaicObservatory({
   const [zoneMocs, setZoneMocs] = useState<Partial<Record<Zones, SkyMoc>>>({});
 
   useEffect(() => {
+    if (!DATABASE_CONFIGURED) return;
     let cancelled = false;
 
     supabase

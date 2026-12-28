@@ -184,6 +184,16 @@ begin
   values (ana, 46.204391, 6.143158, 'meteor', 'Depuis mon balcon');
   perform public.prepare_account_deletion(ana);
   perform set_config('role', 'postgres', true);
+  perform pg_temp.act_as(dan);
+  perform public.accept_terms('2027-01-01');
+  perform pg_temp.act_as(null);
+  perform pg_temp.refused('select public.accept_terms(''2027-01-01'')', 'accord sans compte');
+  reset role;
+  perform pg_temp.check_that((select terms_version = '2027-01-01' and terms_accepted_at is not null
+    from public.profiles where id = dan), 'accord enregistré sur le bon profil');
+  perform pg_temp.check_that((select terms_version is distinct from '2027-01-01'
+    from public.profiles where id = bob), 'accord des autres inchangé');
+
   delete from auth.users where id = ana;
   perform pg_temp.check_that(not exists (select 1 from public.astro_uploads where user_id = ana)
     and not exists (select 1 from public.ai_credit_events where user_id = ana)

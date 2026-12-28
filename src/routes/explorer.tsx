@@ -102,10 +102,10 @@ function ExplorerPage() {
       <div className="mx-auto max-w-6xl px-4 pt-6">
         <Tabs defaultValue="recherche">
           <TabsList>
-            <TabsTrigger value="recherche">
+            <TabsTrigger value="recherche" className="gap-1.5">
               <Search className="size-3.5" /> Recherche
             </TabsTrigger>
-            <TabsTrigger value="evenements">
+            <TabsTrigger value="evenements" className="gap-1.5">
               <CalendarClock className="size-3.5" /> Événements
             </TabsTrigger>
           </TabsList>

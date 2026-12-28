@@ -37,7 +37,7 @@ export function PlaceButton({ className }: { className?: string }) {
       >
         <MapPin className="size-3.5 shrink-0" />
         <span className="max-w-40 truncate">{location.name}</span>
-        <span className="hidden sm:inline">{formatPlace(location)}</span>
+        <span className="hidden 2xl:inline">{formatPlace(location)}</span>
         {geoStatus === "pending" && "…"}
       </button>
       {open && <PlaceDialog onClose={() => setOpen(false)} />}

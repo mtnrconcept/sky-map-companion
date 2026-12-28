@@ -14,6 +14,8 @@ La page `/mosaic` représente la sphère céleste complète et ne dépend pas du
 
 ## Fond du ciel
 
+Cette partie décrit le site gratuit. Sur un site payant (`VITE_SITE_COMMERCIAL=1`), la licence de DSS2 l'interdit : la carte des étoiles Gaia le remplace, sans affinage. Voir [les droits des images](droits-des-images.md). Le site gratuit prend la même carte quand DSS2 ne répond pas.
+
 Un seul relevé, DSS2, sert de fond à tous les zooms : les couleurs ne changent pas et les étoiles ne bougent pas.
 
 DSS2 s'arrête à 0,8″/pixel (niveau N9) et ses étoiles sont floues. Le dossier `sharpen/` en calcule une version plus fine :
