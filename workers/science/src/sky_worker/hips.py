@@ -60,9 +60,9 @@ def project_cell(
     return projected, mask
 
 
-def encode_cell_tile(data: np.ndarray) -> bytes:
+def encode_cell_tile(data: np.ndarray, limits: tuple[float, float] | None = None) -> bytes:
     valid = np.isfinite(data)
-    luminance = Image.fromarray(asinh_stretch(data), mode="L")
+    luminance = Image.fromarray(asinh_stretch(data, limits), mode="L")
     alpha = Image.fromarray(np.where(valid, 255, 0).astype(np.uint8), mode="L")
     image = Image.merge("RGBA", (luminance, luminance, luminance, alpha))
     output = BytesIO()
@@ -70,9 +70,16 @@ def encode_cell_tile(data: np.ndarray) -> bytes:
     return output.getvalue()
 
 
-def render_cell_tile(data: np.ndarray, source_wcs: WCS, order: int, index: int, size: int = 512) -> bytes:
+def render_cell_tile(
+    data: np.ndarray,
+    source_wcs: WCS,
+    order: int,
+    index: int,
+    size: int = 512,
+    limits: tuple[float, float] | None = None,
+) -> bytes:
     projected, _mask = project_cell(data, source_wcs, order, index, size)
-    return encode_cell_tile(projected)
+    return encode_cell_tile(projected, limits)
 
 
 def build_tiles(
@@ -81,12 +88,14 @@ def build_tiles(
     cells: list[dict],
     layer: str,
     generation: int,
+    limits: tuple[float, float] | None = None,
 ) -> list[TileArtifact]:
+    """Render the eligible cells; shared limits keep neighbouring tiles seamless."""
     artifacts: list[TileArtifact] = []
     for cell in cells:
         if not cell.get("eligible"):
             continue
-        content = render_cell_tile(data, source_wcs, int(cell["healpix_order"]), int(cell["healpix_index"]))
+        content = render_cell_tile(data, source_wcs, int(cell["healpix_order"]), int(cell["healpix_index"]), limits=limits)
         path = tile_path(layer, generation, int(cell["healpix_order"]), int(cell["healpix_index"]))
         artifacts.append(
             TileArtifact(

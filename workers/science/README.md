@@ -96,6 +96,23 @@ l’exécution.
 Le déploiement, les secrets, les contrôles du pilote et le rollback détaillé sont
 décrits dans `docs/runbooks/cloudflare-science-worker.md`.
 
+## Règles appliquées aux contributions
+
+- **Netteté** : une pose est refusée si sa FWHM atteint 4 pixels **et** 6″. En
+  deçà, un flou plus large abaisse le niveau de détail au lieu d’exclure
+  l’image : la classe retenue est la plus grossière entre l’échantillonnage,
+  l’optique déclarée et `FWHM / 2,5`.
+- **Cellules** : une contribution ne revendique que les ordres HEALPix que sa
+  classe résout, et une cellule compte si 70 % de sa **surface** est couverte.
+- **DARK, FLAT, BIAS** : contrôlés sans astrométrie (`calibration_frames.py`),
+  ils ne donnent ni cellule ni XP et restent privés. Ils servent à tous les
+  objets, mais uniquement aux poses du même contributeur prises avec la même
+  caméra et les mêmes réglages.
+- **Empilement** (`stacking.py`) : un seul filtre, un seul niveau
+  d’échantillonnage et un champ commun. Les instruments différents sont ramenés
+  à la même échelle grâce aux étoiles communes, puis pondérés par leur bruit.
+  Une pose non comparable est écartée et listée dans `result_metadata`.
+
 ## Ingestion vérifiée d’archives publiques
 
 L’image fournit également `sky-archive-ingest`. La première source prise en

@@ -14,11 +14,11 @@ def _sample_for_preview(data: np.ndarray, max_size: int) -> np.ndarray:
     return data[::step, ::step]
 
 
-def asinh_stretch(data: np.ndarray) -> np.ndarray:
+def asinh_stretch(data: np.ndarray, limits: tuple[float, float] | None = None) -> np.ndarray:
     finite = data[np.isfinite(data)]
     if finite.size == 0:
         raise ValueError("cannot render an empty image")
-    low, high = np.percentile(finite, (0.5, 99.7))
+    low, high = limits if limits is not None else np.percentile(finite, (0.5, 99.7))
     if high <= low:
         high = low + 1
     normalized = np.clip((data - low) / (high - low), 0, 1)

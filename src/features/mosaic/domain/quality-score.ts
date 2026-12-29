@@ -6,6 +6,15 @@ import type {
   QualityBreakdown,
 } from "./types";
 
+// Miroir de workers/science/src/sky_worker/policy.py : le flou est jugé soit par
+// rapport à l'échantillonnage (courtes focales), soit par rapport à la
+// turbulence atmosphérique (longues focales).
+export const FWHM_PIXEL_LIMIT = 4;
+export const FWHM_ARCSEC_LIMIT = 6;
+// Enregistrer une étoile demande des pixels environ 2,5 fois plus fins qu'elle.
+export const SAMPLING_PIXELS_PER_FWHM = 2.5;
+const COARSEST_SCALE_ARCSEC = 12;
+
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
 
@@ -47,14 +56,16 @@ export function qualifyImage(metrics: ImageQualityMetrics): QualificationResult 
   const effectiveScale = Math.max(
     metrics.pixelScaleArcsec,
     metrics.nativePixelScaleArcsec ?? metrics.pixelScaleArcsec,
+    Math.min(metrics.fwhmArcsec / SAMPLING_PIXELS_PER_FWHM, COARSEST_SCALE_ARCSEC),
   );
+  const fwhmLimitArcsec = Math.max(FWHM_PIXEL_LIMIT * metrics.pixelScaleArcsec, FWHM_ARCSEC_LIMIT);
   const resolutionClass = resolutionForPixelScale(effectiveScale);
 
   if (!metricsAreValid(metrics)) blockers.push("invalid-metrics");
   if (metrics.matchedStars < 20) blockers.push("insufficient-reference-stars");
   if (metrics.wcsRmsPx >= 1.5) blockers.push("wcs-error-too-high");
   if (metrics.usableCoverage < 0.7) blockers.push("insufficient-coverage");
-  if (metrics.fwhmArcsec >= 2.5 * metrics.pixelScaleArcsec) blockers.push("poor-fwhm");
+  if (metrics.fwhmArcsec >= fwhmLimitArcsec) blockers.push("poor-fwhm");
   if (metrics.eccentricity >= 0.65) blockers.push("excessive-eccentricity");
   if (metrics.hasMajorTrackingError) blockers.push("major-tracking-error");
   if (metrics.hasDenseClouds) blockers.push("dense-clouds");
@@ -74,9 +85,8 @@ export function qualifyImage(metrics: ImageQualityMetrics): QualificationResult 
   const astrometry =
     clamp((metrics.matchedStars - 20) / 60, 0, 1) * 10 +
     clamp((1.5 - metrics.wcsRmsPx) / 1.5, 0, 1) * 15;
-  const fwhmRatio = metrics.fwhmArcsec / metrics.pixelScaleArcsec;
   const sharpnessAndTracking =
-    clamp((2.5 - fwhmRatio) / 2, 0, 1) * 14 +
+    clamp((1 - metrics.fwhmArcsec / fwhmLimitArcsec) / 0.8, 0, 1) * 14 +
     clamp((0.65 - metrics.eccentricity) / 0.45, 0, 1) * 11;
   const signalToNoise = clamp((metrics.signalToNoise - 5) / 20, 0, 1) * 20;
   const dynamicRange =

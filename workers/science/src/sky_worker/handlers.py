@@ -15,12 +15,14 @@ import astropy.units as u
 import numpy as np
 
 from .astrometry import solve_astrometry
-from .calibration import align_frame, calibrate_light, master_frame, weighted_sigma_stack
+from .calibration import align_frame, weighted_sigma_stack
+from .calibration_frames import CALIBRATION_KINDS, assess_calibration_frame
 from .cosmos_jobs import process_cosmos_observation
 from .extraction import ExtractedFrame, extract_frame
-from .footprint import covered_healpix_cells, seam_safe_footprint
+from .footprint import covered_healpix_cells, measured_healpix_cells, seam_safe_footprint
 from .gateway import Gateway
 from .hips import TileArtifact, build_tiles, encode_cell_tile, project_cell, tile_path
+from .hips_geometry import HIPS_PIXEL_GEOMETRY_VERSION
 from .models import Job, StageOutcome
 from .mosaic import (
     MosaicFrame,
@@ -36,9 +38,17 @@ from .mosaic import (
     write_master_fits,
     write_master_preview,
 )
-from .policy import qualify
+from .policy import claimable_orders, qualify
 from .quality import measure_quality
 from .render import webp_preview
+from .stacking import (
+    MIN_STACK_LIGHTS,
+    LightCalibrator,
+    background_noise,
+    match_photometry,
+    select_stack_group,
+    stack_weights,
+)
 
 
 class Handlers:
@@ -129,6 +139,9 @@ class Handlers:
                 ),
             )
             return StageOutcome("extracting", 20, {"metadata_fields": sorted(frame.metadata)})
+
+        if row.get("frame_type") in CALIBRATION_KINDS:
+            return self._qualify_calibration_frame(job, row["frame_type"], frame)
 
         trusted_archive = self._has_trusted_archive_wcs(row)
         solution = solve_astrometry(
@@ -233,7 +246,13 @@ class Handlers:
         )
 
         if job.status == "solving":
-            cells = covered_healpix_cells(mask, solution.wcs)
+            # A frame only claims the levels of detail it genuinely resolves.
+            orders = claimable_orders(decision["resolution_class"])
+            cells = (
+                covered_healpix_cells(mask, solution.wcs, orders)
+                if trusted_archive
+                else measured_healpix_cells(mask, solution.wcs, orders)
+            )
             with self.gateway.connection() as connection, connection.cursor() as cursor:
                 cursor.execute(
                     """
@@ -352,6 +371,50 @@ class Handlers:
 
         raise ValueError(f"unexpected qualification state: {job.status}")
 
+    def _qualify_calibration_frame(
+        self, job: Job, frame_type: str, frame: ExtractedFrame
+    ) -> StageOutcome:
+        """DARK, FLAT and BIAS frames never see the sky: no WCS, cells or XP."""
+        if job.status == "approved":
+            # The original stays private; there is no public preview to publish.
+            self.gateway.execute(
+                "update public.astro_uploads set status='published',updated_at=now() where id=%s",
+                (job.upload_id,),
+            )
+            return StageOutcome("published", 100, {"frame_type": frame_type})
+
+        decision = assess_calibration_frame(frame_type, frame.data)
+        summary = {"frame_type": frame_type, "blockers": decision["blockers"]}
+        if job.status == "extracting":
+            self.gateway.execute(
+                """
+                update public.astro_uploads set status='qualifying',quality_score=%s,
+                  ai_analysis=%s::jsonb,updated_at=now() where id=%s
+                """,
+                (
+                    1.0 if decision["eligible"] else 0.0,
+                    json.dumps({"source": "deterministic-calibration", **decision}),
+                    job.upload_id,
+                ),
+            )
+            return StageOutcome("qualifying", 75, summary)
+        if job.status == "qualifying":
+            final_status = "approved" if decision["eligible"] else "rejected"
+            self.gateway.execute(
+                """
+                update public.astro_uploads set status=%s,rejected=%s,rejection_reason=%s,updated_at=now()
+                where id=%s
+                """,
+                (
+                    final_status,
+                    not decision["eligible"],
+                    None if decision["eligible"] else ",".join(decision["blockers"]),
+                    job.upload_id,
+                ),
+            )
+            return StageOutcome(final_status, 90 if decision["eligible"] else 100, summary)
+        raise ValueError(f"unexpected calibration state: {job.status}")
+
     def _stack_object(self, job: Job, workdir: Path) -> StageOutcome:
         if not job.object_id or job.status != "approved":
             raise ValueError("stack jobs must start approved with an object")
@@ -363,83 +426,103 @@ class Handlers:
             update public.astro_stacking_jobs
             set status='running', started_at=coalesce(started_at,now()), error_message=null
             where id=%s and object_id=%s
-            returning light_ids,dark_ids,flat_ids,bias_ids
+            returning light_ids,created_at
             """,
             (stacking_job_id, job.object_id),
         )
         if not stack_rows:
             raise LookupError("stacking job not found")
-        source_ids = [
-            item
-            for key in ("light_ids", "dark_ids", "flat_ids", "bias_ids")
-            for item in (stack_rows[0].get(key) or [])
-        ]
-        if not source_ids:
+        light_ids = stack_rows[0].get("light_ids") or []
+        if not light_ids:
             raise ValueError("stacking job has no source frames")
-        rows = self.gateway.execute(
-            """
-            select id,frame_type,exposure_s,user_id,instrument_group,quality_score
-            from public.astro_uploads
-            where id=any(%s::uuid[]) and object_id=%s
-              and status in ('approved','published','stacked') and rejected=false
-            order by quality_score desc, uploaded_at asc limit 256
+        stack_columns = """
+                   u.id,u.frame_type,u.exposure_s,u.user_id,u.instrument_group,u.quality_score,
+                   u.source_kind,u.archive_item_id,u.provenance,u.metadata,u.filter_name,
+                   u.telescope,u.camera,u.gain,u.temperature_c,u.binning,u.fwhm,
+                   u.native_width_px,u.native_height_px,
+                   u.solved_ra_deg,u.solved_dec_deg,u.solved_scale_arcsec_px
+        """
+        candidates = self.gateway.execute(
+            f"""
+            select {stack_columns}
+            from public.astro_uploads u
+            where u.id=any(%s::uuid[]) and u.object_id=%s and u.frame_type='light'
+              and u.status in ('approved','published','stacked') and u.rejected=false
+            order by u.quality_score desc, u.uploaded_at asc limit 256
             """,
-            (source_ids, job.object_id),
+            (light_ids, job.object_id),
         )
-        lights = [row for row in rows if row["frame_type"] == "light"]
-        if len(lights) < 3:
-            raise ValueError("at least three approved light frames are required")
-        reference_group = lights[0].get("instrument_group")
-        lights = [row for row in lights if row.get("instrument_group") == reference_group]
-        calibration = {
-            kind: [row for row in rows if row["frame_type"] == kind and row.get("instrument_group") == reference_group]
-            for kind in ("bias", "dark", "flat")
-        }
-
-        def load_many(items: list[dict[str, Any]]) -> list[tuple[dict[str, Any], ExtractedFrame]]:
-            output = []
-            for index, item in enumerate(items):
-                directory = workdir / f"frame-{index}-{item['id']}"
-                directory.mkdir()
-                output.append((item, self._load_frame(item["id"], directory)[1]))
-            return output
-
-        loaded_lights = load_many(lights)
-        masters = {kind: master_frame([frame.data for _, frame in load_many(items)]) for kind, items in calibration.items()}
-        reference_item, reference = loaded_lights[0]
-        reference_solution = solve_astrometry(
-            next((workdir / f"frame-0-{reference_item['id']}").iterdir()),
-            reference.header,
-            reference.native_width,
-            reference.native_height,
-            self.gateway.config.astrometry_timeout_seconds,
+        group = select_stack_group(candidates)
+        # Calibration belongs to a camera, not to a target: reuse the DARK, FLAT
+        # and BIAS frames that these contributors sent with any object. The date
+        # bound keeps a retried job identical to its first attempt.
+        calibration_rows = self.gateway.execute(
+            f"""
+            select {stack_columns}
+            from public.astro_uploads u
+            where u.user_id=any(%s::uuid[]) and u.frame_type in ('bias','dark','flat')
+              and u.status in ('approved','published','stacked') and u.rejected=false
+              and u.deleted_at is null and u.uploaded_at<=%s
+            order by u.uploaded_at desc,u.id limit 512
+            """,
+            (
+                sorted({str(row["user_id"]) for row in group.lights if row.get("user_id")}),
+                stack_rows[0]["created_at"],
+            ),
         )
-        aligned: list[np.ndarray] = []
+
+        def load(item: dict[str, Any], prefix: str) -> tuple[ExtractedFrame, Path]:
+            directory = workdir / f"{prefix}-{item['id']}"
+            directory.mkdir()
+            frame = self._load_frame(item["id"], directory)[1]
+            return frame, next(directory.iterdir())
+
+        calibrator = LightCalibrator(
+            calibration_rows, lambda item: load(item, "calibration")[0].data
+        )
+        lights: list[dict[str, Any]] = []
+        stacked_frames: list[np.ndarray] = []
         masks: list[np.ndarray] = []
-        weights: list[float] = []
-        for index, (item, frame) in enumerate(loaded_lights):
-            calibrated = calibrate_light(frame.data, masters["bias"], masters["dark"], masters["flat"])
-            if index == 0:
-                aligned_frame, mask = calibrated, np.isfinite(calibrated)
+        noises: list[float] = []
+        calibrated_lights = 0
+        incompatible: list[str] = []
+        for item in group.lights:
+            frame, source_path = load(item, "light")
+            calibrated, applied = calibrator.apply(item, frame.data)
+            source_solution = solve_astrometry(
+                source_path,
+                frame.header,
+                frame.native_width,
+                frame.native_height,
+                self.gateway.config.astrometry_timeout_seconds,
+                trust_existing_wcs=self._has_trusted_archive_wcs(item),
+            )
+            if not lights:
+                reference_solution = source_solution
+                aligned, mask = calibrated, np.isfinite(calibrated)
+                noise = background_noise(aligned, mask)
             else:
-                source_path = next((workdir / f"frame-{index}-{item['id']}").iterdir())
-                source_solution = solve_astrometry(
-                    source_path,
-                    frame.header,
-                    frame.native_width,
-                    frame.native_height,
-                    self.gateway.config.astrometry_timeout_seconds,
+                aligned, mask = align_frame(
+                    calibrated, source_solution.wcs, reference_solution.wcs, stacked_frames[0].shape
                 )
-                aligned_frame, mask = align_frame(
-                    calibrated,
-                    source_solution.wcs,
-                    reference_solution.wcs,
-                    (reference.native_height, reference.native_width),
-                )
-            aligned.append(aligned_frame)
+                match = match_photometry(stacked_frames[0], masks[0], aligned, mask)
+                if match is None:
+                    # Averaging an unrelated brightness scale would corrupt the master.
+                    incompatible.append(str(item["id"]))
+                    continue
+                aligned, noise = match.apply(aligned), match.noise
+            lights.append(item)
+            stacked_frames.append(aligned)
             masks.append(mask)
-            weights.append(max(0.01, float(item.get("quality_score") or 0.5)))
-        stacked = weighted_sigma_stack(aligned, masks, weights)
+            noises.append(noise)
+            calibrated_lights += bool(applied)
+        if len(lights) < MIN_STACK_LIGHTS:
+            raise ValueError(
+                "fewer than three light frames share enough stars to be combined"
+            )
+        weights = stack_weights([float(item.get("quality_score") or 0.5) for item in lights], noises)
+        stacked = weighted_sigma_stack(stacked_frames, masks, weights, noises)
+        del stacked_frames, masks
         hdu = fits.PrimaryHDU(stacked, header=reference_solution.header)
         fits_path = workdir / "master.fits"
         hdu.writeto(fits_path, overwrite=True, checksum=True)
@@ -484,29 +567,90 @@ class Handlers:
                 len(lights),
                 exposure,
                 contributors,
-                1,
-                f"Pipeline {job.pipeline_version}; weighted sigma-clipped stack",
+                len({(item.get("camera"), item.get("telescope")) for item in lights}),
+                f"Pipeline {job.pipeline_version}; {group.band} photometrically matched sigma-clipped stack",
             ),
         )
-        cell_rows = self.gateway.execute(
-            """
-            select distinct on (healpix_order,healpix_index)
-              healpix_order,healpix_index,max(coverage_fraction) over (partition by healpix_order,healpix_index) as coverage_fraction,
-              max(usable_fraction) over (partition by healpix_order,healpix_index) as usable_fraction,true as eligible
-            from public.astro_upload_cells
-            where upload_id=any(%s::uuid[]) and eligible
-            order by healpix_order,healpix_index
-            """,
-            ([item["id"] for item in lights],),
+        mosaic = self._publish_stack_mosaic(
+            job, stacked, reference_solution.wcs, lights, group.band, group.resolution_class, content_hash
         )
-        layer_slug = f"{job.object_id.lower()}-broadband"
+        if stacking_job_id:
+            self.gateway.execute(
+                """
+                update public.astro_stacking_jobs set status='completed',result_image_url=%s,
+                  result_thumbnail_url=%s,result_metadata=%s::jsonb,completed_at=now()
+                where id=%s
+                """,
+                (
+                    f"{public_base}.fits",
+                    f"{public_base}.webp",
+                    json.dumps(
+                        {
+                            **(mosaic or {}),
+                            "spectral_band": group.band,
+                            "resolution_class": group.resolution_class,
+                            "stacked_lights": len(lights),
+                            "calibrated_lights": calibrated_lights,
+                            "other_filter_or_detail": group.set_aside,
+                            "incompatible_upload_ids": incompatible,
+                        }
+                    ),
+                    stacking_job_id,
+                ),
+            )
+        return StageOutcome(
+            "published",
+            100,
+            {
+                "master_path": f"{base}.fits",
+                "lights": len(lights),
+                "calibrated_lights": calibrated_lights,
+                "incompatible_lights": len(incompatible),
+                "spectral_band": group.band,
+                "contributors": contributors,
+                "mosaic_generation_id": mosaic["mosaic_generation_id"] if mosaic else None,
+                "tiles": mosaic["tiles"] if mosaic else 0,
+            },
+        )
+
+    def _publish_stack_mosaic(
+        self,
+        job: Job,
+        stacked: np.ndarray,
+        wcs: WCS,
+        lights: list[dict[str, Any]],
+        band: str,
+        resolved_class: str | None,
+        content_hash: str,
+    ) -> dict[str, Any] | None:
+        # Tiles follow the pixels really present in the master, at the levels of
+        # detail its sources resolve.
+        orders = claimable_orders(resolved_class) or (6,)
+        cell_rows = [
+            cell
+            for cell in measured_healpix_cells(np.isfinite(stacked), wcs, orders)
+            if cell["eligible"]
+        ]
+        if not cell_rows:
+            # A field smaller than a cell still gives the object its master.
+            return None
+        recipe = {
+            "method": "photometric-weighted-sigma",
+            "object_id": job.object_id,
+            "source_kind": lights[0].get("source_kind") or "community",
+            "source_master": content_hash,
+            "spectral_band": band,
+            # The public sky map only serves tiles carrying this contract.
+            "hips_pixel_geometry_version": HIPS_PIXEL_GEOMETRY_VERSION,
+        }
+        layer_slug = f"{job.object_id.lower()}-{band}"
         layer = self.gateway.execute(
             """
             insert into public.mosaic_layers(slug,label,spectral_band)
-            values (%s,%s,'broadband') on conflict (slug) do update set label=excluded.label
+            values (%s,%s,%s) on conflict (slug) do update set label=excluded.label
             returning id
             """,
-            (layer_slug, f"{job.object_id} broadband"),
+            (layer_slug, f"{job.object_id} {band}", band),
         )[0]
         existing_generation = self.gateway.execute(
             "select id,generation from public.mosaic_generations where source_job_id=%s",
@@ -530,12 +674,19 @@ class Handlers:
                     layer["id"],
                     mosaic_generation,
                     job.pipeline_version,
-                    json.dumps({"method": "weighted-sigma", "object_id": job.object_id, "source_master": content_hash}),
+                    json.dumps(recipe),
                     len(cell_rows),
                     job.id,
                 ),
             )[0]["id"]
-        tiles = build_tiles(stacked, reference_solution.wcs, cell_rows, layer_slug, mosaic_generation)
+        tiles = build_tiles(
+            stacked,
+            wcs,
+            cell_rows,
+            layer_slug,
+            mosaic_generation,
+            limits=display_limits(stacked),
+        )
         manifest_tiles = []
         for tile in tiles:
             checksum = self.gateway.ensure_derivative(tile.path, tile.content, tile.media_type)
@@ -579,31 +730,11 @@ class Handlers:
             (len(tiles), manifest_path, manifest_sha, generation_id),
         )
         self.gateway.execute("select private.activate_mosaic_generation(%s)", (generation_id,))
-        if stacking_job_id:
-            self.gateway.execute(
-                """
-                update public.astro_stacking_jobs set status='completed',result_image_url=%s,
-                  result_thumbnail_url=%s,result_metadata=%s::jsonb,completed_at=now()
-                where id=%s
-                """,
-                (
-                    f"{public_base}.fits",
-                    f"{public_base}.webp",
-                    json.dumps({"mosaic_generation_id": str(generation_id), "manifest_sha256": manifest_sha}),
-                    stacking_job_id,
-                ),
-            )
-        return StageOutcome(
-            "published",
-            100,
-            {
-                "master_path": f"{base}.fits",
-                "lights": len(lights),
-                "contributors": contributors,
-                "mosaic_generation_id": str(generation_id),
-                "tiles": len(tiles),
-            },
-        )
+        return {
+            "mosaic_generation_id": str(generation_id),
+            "manifest_sha256": manifest_sha,
+            "tiles": len(tiles),
+        }
 
     def _cosmos(self, job: Job) -> StageOutcome:
         if job.status == "uploaded":

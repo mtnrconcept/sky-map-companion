@@ -162,6 +162,24 @@ En cas d’incident de confidentialité, suspendre d’abord le worker, rendre l
 bucket dérivé privé si nécessaire, révoquer la clé serveur, puis examiner les
 `moderation_events` avant toute republication.
 
+### Réexaminer les contributions refusées par les anciennes règles
+
+Avant décembre 2026, les poses nettes des longues focales (`poor-fwhm`) et tous
+les DARK, FLAT et BIAS étaient refusés. Renvoyer le fichier ne suffit pas : il
+serait reconnu comme doublon. Après avoir appliqué
+`20261226010000_fair_mosaic_rewards.sql` **et** redéployé le worker :
+
+```sql
+-- Aperçu, sans rien modifier
+select * from private.requeue_formerly_refused_uploads();
+-- Remise en file des originaux
+select count(*) from private.requeue_formerly_refused_uploads(true);
+```
+
+Les mosaïques communautaires antérieures restent invisibles sur la carte : leur
+recette ne porte pas le contrat de géométrie. Relancer l’empilement de l’objet
+publie une génération conforme.
+
 ## Validation avant ouverture
 
 ```bash
